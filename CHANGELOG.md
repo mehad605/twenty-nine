@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.1] - 2026-12-22
+
+### Improved & Fixed
+- **Stabilized Turn Timer Position:** Moved the turn timer into a dedicated centered slot with fixed dimensions so it never jumps between rows when contract labels or timer digits change in portrait or landscape.
+- **Landscape HUD Polish:** Tightened top-left score HUD spacing in landscape for extra breathing room above the left player seat.
+- **HD Landscape Media & Contributor Rules:** Added 30fps `docs/media/gameplay.mp4` and a high-quality 15fps `docs/media/gameplay.gif` derived from it, plus concise prerequisites and PR visual-proof guidelines in `AGENTS.md`.
+
 ## [1.2.0] - 2026-12-22
 
 ### Added
