@@ -52,10 +52,10 @@ jobs:
               -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
               -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
               -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
-            cp app/build/outputs/apk/release/app-release.apk ../../twenty-nine-release.apk
+            cp app/build/outputs/apk/release/app-release.apk ../twenty-nine-release.apk
           else
             ./gradlew assembleRelease
-            cp app/build/outputs/apk/release/app-release-unsigned.apk ../../twenty-nine-release.apk
+            cp app/build/outputs/apk/release/app-release-unsigned.apk ../twenty-nine-release.apk
           fi
 
       - name: Report APK size & check 10 MB budget
