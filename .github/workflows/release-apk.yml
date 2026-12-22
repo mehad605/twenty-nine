@@ -87,9 +87,3 @@ jobs:
             ---
 
             See [CHANGELOG.md](https://github.com/mehad605/twenty-nine/blob/main/CHANGELOG.md) for the full list of features, improvements, and fixes in `${{ env.RELEASE_TAG }}`.
-
-            ### Android APK Info
-            - **File:** `${{ env.APK_NAME }}`
-            - **Size:** `${{ env.APK_SIZE_MB }} MB` (target: `< 10 MB`)
-            - **Package ID:** `io.github.mehad605.twenty9`
-            - **Protocol Version:** `1.0.0`

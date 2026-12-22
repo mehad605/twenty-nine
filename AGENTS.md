@@ -35,4 +35,4 @@ npm run build
 4. Every GitHub Release **must** follow the standard template:
    - **Title:** `Twenty-Nine (29) vX.Y.Z — Web PWA & Android APK`
    - **Asset:** `twenty-nine-vX.Y.Z.apk`
-   - **Body sections:** `## Play Now` (Web PWA URL + APK size), `### What's New`, `### Fixes & Reliability`, and `### Android APK Info` (File, Size, Package ID, Protocol Version).
+   - **Body sections:** `## Play Now` (Web PWA URL + APK size), `### What's New`, and `### Fixes & Reliability`.
