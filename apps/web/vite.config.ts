@@ -8,16 +8,28 @@ export default defineConfig({
     preact(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png'],
       manifest: {
         name: 'Twenty-Nine (29) Card Game',
         short_name: '29 Cards',
         description: '4-player South Asian 29 card game — Online P2P, Offline Hotspot & Bots',
-        theme_color: '#0f3d2e',
-        background_color: '#0f3d2e',
+        theme_color: '#090a0e',
+        background_color: '#090a0e',
         display: 'standalone',
         orientation: 'any',
         icons: [
+          {
+            src: 'icon-192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any maskable'
+          },
+          {
+            src: 'icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any maskable'
+          },
           {
             src: 'icon.svg',
             sizes: 'any',
