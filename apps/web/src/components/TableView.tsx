@@ -529,6 +529,8 @@ export function TableView({
           <div class="k-info-line">
             <span class="call-badge">{callTag}</span>
             <span class="need-text tabular">{needLine}</span>
+          </div>
+          <div class="k-timer-slot">
             {secondsLeft !== null && <span class="k-timer tabular">{secondsLeft}s</span>}
           </div>
           <div class="k-bar">

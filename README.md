@@ -22,7 +22,9 @@ Free forever · No accounts · No ads · No tracking
 
 <br />
 
-<img src="docs/media/gameplay.gif" alt="Twenty-Nine (29) Gameplay Preview — Riffle Shuffle, Bidding, and Trick Play" width="840" />
+<img src="docs/media/gameplay.gif" alt="Twenty-Nine (29) Gameplay Preview — Riffle Shuffle, Bidding, and Trick Play" width="760" />
+<br />
+<sub>Recorded in landscape on Android · <a href="docs/media/gameplay.mp4">Watch full 30fps HD MP4</a></sub>
 
 </div>
 
