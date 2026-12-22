@@ -37,6 +37,14 @@ export function resolvePortraitId(avatarKey: string, fallbackIndex = 0): Portrai
   return PORTRAIT_IDS[h % PORTRAIT_IDS.length]!;
 }
 
+export function isCustomImageAvatar(avatarKey: string): boolean {
+  return (
+    avatarKey.startsWith('data:image/') ||
+    avatarKey.startsWith('https://') ||
+    avatarKey.startsWith('http://')
+  );
+}
+
 export function PortraitAvatar({
   avatarKey,
   seedIndex = 0,
@@ -46,6 +54,25 @@ export function PortraitAvatar({
   seedIndex?: number;
   size?: number;
 }) {
+  if (isCustomImageAvatar(avatarKey)) {
+    return (
+      <img
+        src={avatarKey}
+        width={size}
+        height={size}
+        alt=""
+        class="portrait-svg portrait-img"
+        style={{
+          width: `${size}px`,
+          height: `${size}px`,
+          objectFit: 'cover',
+          borderRadius: '50%',
+          border: '1.5px solid var(--t-accent)'
+        }}
+      />
+    );
+  }
+
   const id = resolvePortraitId(avatarKey, seedIndex);
   const p = PORTRAITS[id];
 

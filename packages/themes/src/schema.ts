@@ -18,6 +18,13 @@ export interface ThemeColors {
   suitRed: string;
 }
 
+export interface ThemeAssets {
+  tableBgImage?: string;
+  cardBackImage?: string;
+  cardFaceBgImage?: string;
+  courtArt?: Partial<Record<'K' | 'Q' | 'J' | 'A', string>>;
+}
+
 export interface ThemeManifest {
   readonly id: string;
   readonly name: string;
@@ -26,10 +33,11 @@ export interface ThemeManifest {
   readonly author: string;
   readonly license: string;
   readonly description: string;
-  readonly cardBackStyle: 'lattice' | 'geometric' | 'nordic';
+  readonly cardBackStyle: 'lattice' | 'geometric' | 'nordic' | 'ichimatsu';
   readonly fontDisplay: string;
   readonly fontBody: string;
   readonly colors: ThemeColors;
+  readonly assets?: ThemeAssets;
   readonly sounds?: {
     cardPlayHz?: number;
     trickWinHz?: number;
@@ -47,6 +55,21 @@ function isSafeColor(val: unknown): val is string {
 
 function isSafeString(val: unknown, maxLen = 120): val is string {
   return typeof val === 'string' && val.trim().length > 0 && val.length <= maxLen;
+}
+
+function isSafeImageUri(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const s = val.trim();
+  if (s.length === 0 || s.length > 450_000) return false;
+  return (
+    s.startsWith('data:image/png;base64,') ||
+    s.startsWith('data:image/jpeg;base64,') ||
+    s.startsWith('data:image/webp;base64,') ||
+    s.startsWith('data:image/gif;base64,') ||
+    s.startsWith('data:image/svg+xml,') ||
+    s.startsWith('data:image/svg+xml;base64,') ||
+    s.startsWith('https://')
+  );
 }
 
 /**
@@ -87,9 +110,28 @@ export function sanitizeThemeManifest(
   const backStyle =
     obj.cardBackStyle === 'lattice' ||
     obj.cardBackStyle === 'geometric' ||
-    obj.cardBackStyle === 'nordic'
+    obj.cardBackStyle === 'nordic' ||
+    obj.cardBackStyle === 'ichimatsu'
       ? obj.cardBackStyle
       : fallback.cardBackStyle;
+
+  let assets: ThemeAssets | undefined;
+  if (obj.assets && typeof obj.assets === 'object' && !Array.isArray(obj.assets)) {
+    const rawAssets = obj.assets as Record<string, unknown>;
+    const clean: ThemeAssets = {};
+    if (isSafeImageUri(rawAssets.tableBgImage)) clean.tableBgImage = rawAssets.tableBgImage.trim();
+    if (isSafeImageUri(rawAssets.cardBackImage)) clean.cardBackImage = rawAssets.cardBackImage.trim();
+    if (isSafeImageUri(rawAssets.cardFaceBgImage)) clean.cardFaceBgImage = rawAssets.cardFaceBgImage.trim();
+    if (rawAssets.courtArt && typeof rawAssets.courtArt === 'object' && !Array.isArray(rawAssets.courtArt)) {
+      const ca = rawAssets.courtArt as Record<string, unknown>;
+      const cleanCourt: Partial<Record<'K' | 'Q' | 'J' | 'A', string>> = {};
+      for (const r of ['K', 'Q', 'J', 'A'] as const) {
+        if (isSafeImageUri(ca[r])) cleanCourt[r] = (ca[r] as string).trim();
+      }
+      if (Object.keys(cleanCourt).length > 0) clean.courtArt = cleanCourt;
+    }
+    if (Object.keys(clean).length > 0) assets = clean;
+  }
 
   const fontDisplay =
     typeof obj.fontDisplay === 'string' && SAFE_FONT_RE.test(obj.fontDisplay)
@@ -114,7 +156,35 @@ export function sanitizeThemeManifest(
       cardBackStyle: backStyle,
       fontDisplay,
       fontBody,
-      colors: mergedColors
+      colors: mergedColors,
+      ...(assets ? { assets } : {})
     }
   };
+}
+
+/**
+ * Encodes a ThemeManifest into a shareable T29SKIN-... code string.
+ */
+export function encodeThemeShareCode(theme: ThemeManifest): string {
+  const json = JSON.stringify(theme);
+  return 'T29SKIN-' + btoa(unescape(encodeURIComponent(json)));
+}
+
+/**
+ * Decodes either a T29SKIN-... share code or raw JSON string into a validated ThemeManifest.
+ */
+export function decodeThemeShareCode(
+  input: string,
+  fallback: ThemeManifest
+): { ok: true; theme: ThemeManifest; warnings: string[] } | { ok: false; error: string } {
+  const trimmed = input.trim();
+  try {
+    const rawJson = trimmed.startsWith('T29SKIN-')
+      ? decodeURIComponent(escape(atob(trimmed.slice('T29SKIN-'.length))))
+      : trimmed;
+    const parsed = JSON.parse(rawJson);
+    return sanitizeThemeManifest(parsed, fallback);
+  } catch {
+    return { ok: false, error: 'Invalid skin code or JSON.' };
+  }
 }

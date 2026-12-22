@@ -5,12 +5,16 @@ export interface VoiceState {
   readonly mutedPeers: readonly string[];
   readonly speakingPeers: readonly string[];
   readonly localSpeaking: boolean;
+  readonly lowBandwidthMode: boolean;
   readonly error: string | null;
 }
 
 /**
- * Isolated WebRTC Voice Manager.
+ * Isolated WebRTC Voice Manager tuned for Android WebView, Web, and 2G connections.
  * - Microphone is OFF by default; getUserMedia is requested ONLY when the user toggles mic ON.
+ * - Requests ultra-low-bandwidth mono 16kHz audio with echoCancellation & noiseSuppression.
+ * - Resumes suspended AudioContext and unlocks remote <audio> playback on user gesture.
+ * - Attaches hidden <audio> elements to DOM so mobile browsers/WebViews never GC active streams.
  * - Any permission denial, audio device failure, or WebAudio error is caught and reported cleanly
  *   so voice failures NEVER interrupt gameplay.
  */
@@ -18,6 +22,7 @@ export class VoiceManager {
   private allowedByHost = true;
   private micEnabled = false;
   private masterMuted = false;
+  private lowBandwidthMode = true;
   private mutedPeers = new Set<string>();
   private speakingPeers = new Set<string>();
   private localSpeaking = false;
@@ -25,6 +30,7 @@ export class VoiceManager {
 
   private localStream: MediaStream | null = null;
   private audioElements = new Map<string, HTMLAudioElement>();
+  private audioContainer: HTMLDivElement | null = null;
   private audioCtx: AudioContext | null = null;
   private analysers = new Map<string, { analyser: AnalyserNode; data: Uint8Array<ArrayBuffer> }>();
   private meterTimer: ReturnType<typeof setInterval> | null = null;
@@ -35,6 +41,7 @@ export class VoiceManager {
     this.onLocalStreamCb = onLocalStream ?? null;
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.handleVisibilityChange);
+      document.addEventListener('pointerdown', this.unlockPlayback, { passive: true });
     }
   }
 
@@ -46,6 +53,7 @@ export class VoiceManager {
       mutedPeers: [...this.mutedPeers],
       speakingPeers: [...this.speakingPeers],
       localSpeaking: this.localSpeaking,
+      lowBandwidthMode: this.lowBandwidthMode,
       error: this.error
     };
   }
@@ -66,6 +74,7 @@ export class VoiceManager {
   }
 
   async toggleMic(): Promise<void> {
+    this.unlockPlayback();
     if (!this.allowedByHost) {
       this.error = 'Voice chat is disabled by the host for this table.';
       this.emit();
@@ -80,14 +89,22 @@ export class VoiceManager {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error('Microphone API is unavailable in this browser context.');
       }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        },
-        video: false
-      });
+      // 2G-friendly mono 16kHz voice constraints with fallback to basic audio:true
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            sampleRate: 16000,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          },
+          video: false
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      }
       this.localStream = stream;
       this.micEnabled = true;
       this.attachAnalyser('__local__', stream);
@@ -125,10 +142,12 @@ export class VoiceManager {
   }
 
   toggleMasterMute(): void {
+    this.unlockPlayback();
     this.setMasterMuted(!this.masterMuted);
   }
 
   togglePeerMute(peerId: string): void {
+    this.unlockPlayback();
     if (this.mutedPeers.has(peerId)) {
       this.mutedPeers.delete(peerId);
     } else {
@@ -145,14 +164,18 @@ export class VoiceManager {
     try {
       let audio = this.audioElements.get(peerId);
       if (!audio) {
-        audio = new Audio();
+        audio = document.createElement('audio');
         audio.autoplay = true;
         audio.setAttribute('playsinline', 'true');
+        audio.style.display = 'none';
+        this.ensureAudioContainer()?.appendChild(audio);
         this.audioElements.set(peerId, audio);
       }
       audio.srcObject = stream;
       audio.muted = !this.allowedByHost || this.masterMuted || this.mutedPeers.has(peerId);
-      void audio.play().catch(() => {});
+      void audio.play().catch(() => {
+        // Will auto-retry on next pointerdown via unlockPlayback
+      });
       this.attachAnalyser(peerId, stream);
       this.startMetering();
     } catch {
@@ -164,6 +187,7 @@ export class VoiceManager {
     const audio = this.audioElements.get(peerId);
     if (audio) {
       audio.srcObject = null;
+      audio.remove();
       this.audioElements.delete(peerId);
     }
     this.analysers.delete(peerId);
@@ -174,19 +198,46 @@ export class VoiceManager {
   destroy(): void {
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+      document.removeEventListener('pointerdown', this.unlockPlayback);
     }
     if (this.meterTimer) clearInterval(this.meterTimer);
     this.meterTimer = null;
     this.disableMic();
     for (const audio of this.audioElements.values()) {
       audio.srcObject = null;
+      audio.remove();
     }
     this.audioElements.clear();
+    this.audioContainer?.remove();
+    this.audioContainer = null;
     this.analysers.clear();
     void this.audioCtx?.close().catch(() => {});
     this.audioCtx = null;
     this.listeners.clear();
   }
+
+  private ensureAudioContainer(): HTMLDivElement | null {
+    if (typeof document === 'undefined') return null;
+    if (!this.audioContainer) {
+      const div = document.createElement('div');
+      div.setAttribute('aria-hidden', 'true');
+      div.style.display = 'none';
+      document.body.appendChild(div);
+      this.audioContainer = div;
+    }
+    return this.audioContainer;
+  }
+
+  private unlockPlayback = (): void => {
+    if (this.audioCtx && this.audioCtx.state === 'suspended') {
+      void this.audioCtx.resume().catch(() => {});
+    }
+    for (const audio of this.audioElements.values()) {
+      if (audio.paused && audio.srcObject) {
+        void audio.play().catch(() => {});
+      }
+    }
+  };
 
   private handleVisibilityChange = (): void => {
     // Mute local mic track while app is backgrounded so pocket noise doesn't leak
@@ -201,13 +252,18 @@ export class VoiceManager {
   private attachAnalyser(key: string, stream: MediaStream): void {
     try {
       if (!this.audioCtx) {
-        const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const Ctx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         if (!Ctx) return;
         this.audioCtx = new Ctx();
       }
+      if (this.audioCtx.state === 'suspended') {
+        void this.audioCtx.resume().catch(() => {});
+      }
       const source = this.audioCtx.createMediaStreamSource(stream);
       const analyser = this.audioCtx.createAnalyser();
-      analyser.fftSize = 256;
+      analyser.fftSize = 128;
       source.connect(analyser);
       this.analysers.set(key, { analyser, data: new Uint8Array(analyser.frequencyBinCount) });
     } catch {
@@ -224,7 +280,7 @@ export class VoiceManager {
         let sum = 0;
         for (let i = 0; i < data.length; i++) sum += data[i]!;
         const avg = sum / data.length;
-        const speaking = avg > 18;
+        const speaking = avg > 16;
         if (key === '__local__') {
           if (this.localSpeaking !== speaking) {
             this.localSpeaking = speaking;
@@ -242,7 +298,7 @@ export class VoiceManager {
         }
       }
       if (changed) this.emit();
-    }, 180);
+    }, 220);
   }
 
   private emit(): void {

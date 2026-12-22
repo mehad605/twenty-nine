@@ -2,16 +2,20 @@ import { useEffect, useState } from 'preact/hooks';
 import QRCode from 'qrcode';
 import type { GameRules, Seat } from '@twenty9/engine';
 import type { LobbySnapshot } from '@twenty9/protocol';
-import { OfflineQrTransport } from '@twenty9/net';
+import { OfflineQrTransport, type SavedFriend } from '@twenty9/net';
 import { STRINGS, type Lang } from '../i18n.js';
 import { PortraitAvatar } from './Avatars.js';
 import { IconCopy, IconLock, IconLogOut, IconUnlock } from './Icons.js';
+import { QrScannerModal } from './QrScannerModal.js';
 
 interface LobbyViewProps {
   lang: Lang;
   lobby: LobbySnapshot;
   isHost: boolean;
   mySeat: Seat;
+  friends?: readonly SavedFriend[];
+  onlineFriends?: Record<string, boolean>;
+  onInviteFriend?: (pairSecret: string) => void;
   offlineQrTransport?: OfflineQrTransport | null;
   onUpdateRules: (partial: Partial<GameRules>) => void;
   onToggleLock: () => void;
@@ -26,6 +30,9 @@ export function LobbyView({
   lobby,
   isHost,
   mySeat,
+  friends = [],
+  onlineFriends = {},
+  onInviteFriend,
   offlineQrTransport,
   onUpdateRules,
   onToggleLock,
@@ -37,6 +44,13 @@ export function LobbyView({
   const t = STRINGS[lang];
   const [qrUrl, setQrUrl] = useState<string>('');
   const [copiedMsg, setCopiedMsg] = useState<string>('');
+  const [scanningAnswerQr, setScanningAnswerQr] = useState(false);
+  const [tableTitle, setTableTitle] = useState<string>(lobby.roomCode);
+  const [editingTitle, setEditingTitle] = useState<boolean>(false);
+
+  useEffect(() => {
+    setTableTitle(lobby.roomCode);
+  }, [lobby.roomCode]);
 
   const [pendingPeerId, setPendingPeerId] = useState<string | null>(null);
   const [offerCode, setOfferCode] = useState<string>('');
@@ -98,10 +112,46 @@ export function LobbyView({
 
   return (
     <div class="home-shell">
-      <div class="home-header">
-        <div>
-          <h2 class="brand-title">{lobby.roomCode}</h2>
-          <div class="muted">{t.hostAuthorityNotice}</div>
+      <div class="home-header" style={{ alignItems: 'center' }}>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          {editingTitle && isHost ? (
+            <div class="row" style={{ gap: '0.4rem', flexWrap: 'nowrap' }}>
+              <input
+                class="input"
+                maxLength={14}
+                value={tableTitle}
+                onInput={(e) => setTableTitle((e.target as HTMLInputElement).value.slice(0, 14))}
+                style={{ padding: '0.35rem 0.6rem', fontSize: '0.95rem', fontWeight: 700 }}
+              />
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                onClick={() => {
+                  if (!tableTitle.trim()) setTableTitle(lobby.roomCode);
+                  setEditingTitle(false);
+                }}
+              >
+                Save
+              </button>
+            </div>
+          ) : (
+            <div class="row" style={{ gap: '0.45rem', alignItems: 'center', flexWrap: 'nowrap' }}>
+              <h2 class="brand-title" style={{ fontSize: '1.35rem', whiteSpace: 'nowrap' }}>
+                {tableTitle}
+              </h2>
+              {isHost && (
+                <button
+                  type="button"
+                  class="btn btn-sm btn-ghost"
+                  style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem' }}
+                  onClick={() => setEditingTitle(true)}
+                  title="Edit table name"
+                >
+                  Edit
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <button type="button" class="btn btn-sm btn-ghost" onClick={onLeave}>
           <IconLogOut size={14} /> {t.leaveTable}
@@ -109,27 +159,56 @@ export function LobbyView({
       </div>
 
       {lobby.roomCode !== 'BOT-TABLE' && lobby.roomCode !== 'OFFLINE-LAN' && (
-        <div class="panel col">
-          <div class="row" style={{ justifyContent: 'space-between' }}>
-            <div class="row">
-              <button type="button" class="btn btn-sm" onClick={() => copyText(lobby.roomCode, 'Copied code')}>
-                <IconCopy size={13} /> {t.copyCode}
-              </button>
-              <button type="button" class="btn btn-sm" onClick={() => copyText(shareLink, 'Copied link')}>
-                {t.copyLink}
-              </button>
-              {isHost && (
-                <button type="button" class="btn btn-sm" onClick={onToggleLock}>
-                  {lobby.locked ? <IconUnlock size={13} /> : <IconLock size={13} />}
-                  {lobby.locked ? t.unlockRoom : t.lockRoom}
-                </button>
-              )}
-            </div>
-            {copiedMsg && <span class="hud-pill accent">{copiedMsg}</span>}
+        <div class="panel col" style={{ alignItems: 'center', gap: '0.75rem' }}>
+          <div class="room-code-display">
+            <span class="field-label">ROOM CODE</span>
+            <strong class="room-code-text tabular">{lobby.roomCode}</strong>
           </div>
+
           {qrUrl && (
             <div class="qr-box">
-              <img src={qrUrl} alt="Room QR Code" width={132} height={132} />
+              <img src={qrUrl} alt="Room QR Code" width={138} height={138} />
+            </div>
+          )}
+
+          <div class={`lobby-action-grid ${isHost ? 'cols-3' : 'cols-2'}`}>
+            <button type="button" class="btn btn-sm" onClick={() => copyText(lobby.roomCode, 'Copied code')}>
+              <IconCopy size={13} /> {t.copyCode}
+            </button>
+            <button type="button" class="btn btn-sm" onClick={() => copyText(shareLink, 'Copied link')}>
+              {t.copyLink}
+            </button>
+            {isHost && (
+              <button type="button" class="btn btn-sm" onClick={onToggleLock}>
+                {lobby.locked ? <IconUnlock size={13} /> : <IconLock size={13} />}
+                {lobby.locked ? t.unlockRoom : t.lockRoom}
+              </button>
+            )}
+          </div>
+          {copiedMsg && <span class="hud-pill accent">{copiedMsg}</span>}
+          {friends.length > 0 && onInviteFriend && (
+            <div class="col" style={{ marginTop: '0.35rem' }}>
+              <span class="field-label">Invite Friends</span>
+              <div class="row">
+                {friends.map((f) => {
+                  const isOnline = Boolean(onlineFriends[f.pairSecret]);
+                  return (
+                    <button
+                      key={f.playerId}
+                      type="button"
+                      class={`btn btn-sm ${isOnline ? 'btn-primary' : ''}`}
+                      onClick={() => {
+                        onInviteFriend(f.pairSecret);
+                        setCopiedMsg(`Invited ${f.nickname}`);
+                        setTimeout(() => setCopiedMsg(''), 1800);
+                      }}
+                    >
+                      <span class={`online-dot ${isOnline ? 'online' : 'offline'}`} />
+                      {f.nickname}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
@@ -162,12 +241,27 @@ export function LobbyView({
                 value={answerInput}
                 onInput={(e) => setAnswerInput((e.target as HTMLTextAreaElement).value)}
               />
-              <button type="button" class="btn btn-primary btn-sm" onClick={handleAcceptOfflineAnswer}>
-                Connect Guest
-              </button>
+              <div class="row">
+                <button type="button" class="btn btn-primary btn-sm" onClick={handleAcceptOfflineAnswer} style={{ flex: 1 }}>
+                  Connect Guest
+                </button>
+                <button type="button" class="btn btn-sm" onClick={() => setScanningAnswerQr(true)}>
+                  Scan Answer QR
+                </button>
+              </div>
             </div>
           )}
           {pairStatus && <div class="notice-bar">{pairStatus}</div>}
+          {scanningAnswerQr && (
+            <QrScannerModal
+              title="Scan Guest Answer QR"
+              onScan={(decoded) => {
+                setScanningAnswerQr(false);
+                setAnswerInput(decoded);
+              }}
+              onClose={() => setScanningAnswerQr(false)}
+            />
+          )}
         </div>
       )}
 
@@ -214,126 +308,93 @@ export function LobbyView({
         </div>
       </div>
 
-      {/* Host Rules */}
-      <div class="panel col">
+      {/* Host Rules (Modernized Segmented Pills & Toggle Switches) */}
+      <div class="panel col" style={{ gap: '0.65rem' }}>
         <strong>{t.rulesSummary}</strong>
-        <div class="rules-grid">
-          <label class="rule-item">
+        <div class="col" style={{ gap: '0.45rem' }}>
+          <div class="rule-item">
             <span>Direction</span>
-            <select
-              disabled={!isHost}
-              value={rules.direction}
-              onChange={(e) => onUpdateRules({ direction: (e.target as HTMLSelectElement).value as GameRules['direction'] })}
-            >
-              <option value="CCW">Counter-CW</option>
-              <option value="CW">Clockwise</option>
-            </select>
-          </label>
-          <label class="rule-item">
+            <div class="seg-pills">
+              {(['CCW', 'CW'] as const).map((dir) => (
+                <button
+                  key={dir}
+                  type="button"
+                  disabled={!isHost}
+                  class={`seg-pill ${rules.direction === dir ? 'active' : ''}`}
+                  onClick={() => onUpdateRules({ direction: dir })}
+                >
+                  {dir}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div class="rule-item">
             <span>Min Bid</span>
-            <select
-              disabled={!isHost}
-              value={rules.minBid}
-              onChange={(e) => onUpdateRules({ minBid: Number((e.target as HTMLSelectElement).value) as 15 | 16 })}
-            >
-              <option value={16}>16</option>
-              <option value={15}>15</option>
-            </select>
-          </label>
-          <label class="rule-item">
-            <span>Last Trick (+1)</span>
-            <input
-              type="checkbox"
-              disabled={!isHost}
-              checked={rules.lastTrickBonus}
-              onChange={(e) => onUpdateRules({ lastTrickBonus: (e.target as HTMLInputElement).checked })}
-            />
-          </label>
-          <label class="rule-item">
-            <span>Double/Redouble</span>
-            <input
-              type="checkbox"
-              disabled={!isHost}
-              checked={rules.allowDoubleRedouble}
-              onChange={(e) => onUpdateRules({ allowDoubleRedouble: (e.target as HTMLInputElement).checked })}
-            />
-          </label>
-          <label class="rule-item">
-            <span>0-pt Redeal</span>
-            <input
-              type="checkbox"
-              disabled={!isHost}
-              checked={rules.redealZeroPointInitialHand}
-              onChange={(e) => onUpdateRules({ redealZeroPointInitialHand: (e.target as HTMLInputElement).checked })}
-            />
-          </label>
-          <label class="rule-item">
-            <span>4-Jacks Redeal</span>
-            <input
-              type="checkbox"
-              disabled={!isHost}
-              checked={rules.redealFourJacks}
-              onChange={(e) => onUpdateRules({ redealFourJacks: (e.target as HTMLInputElement).checked })}
-            />
-          </label>
-          <label class="rule-item">
-            <span>Must Overtrump</span>
-            <input
-              type="checkbox"
-              disabled={!isHost}
-              checked={rules.mustOvertrump}
-              onChange={(e) => onUpdateRules({ mustOvertrump: (e.target as HTMLInputElement).checked })}
-            />
-          </label>
-          <label class="rule-item">
-            <span>7th-Card Trump</span>
-            <input
-              type="checkbox"
-              disabled={!isHost}
-              checked={rules.allowSeventhCardTrump}
-              onChange={(e) => onUpdateRules({ allowSeventhCardTrump: (e.target as HTMLInputElement).checked })}
-            />
-          </label>
-          <label class="rule-item">
-            <span>Single Hand</span>
-            <input
-              type="checkbox"
-              disabled={!isHost}
-              checked={rules.allowSingleHand}
-              onChange={(e) => onUpdateRules({ allowSingleHand: (e.target as HTMLInputElement).checked })}
-            />
-          </label>
-          <label class="rule-item">
-            <span>Auto-Double ≥21</span>
-            <input
-              type="checkbox"
-              disabled={!isHost}
-              checked={rules.autoDoubleHighBid}
-              onChange={(e) => onUpdateRules({ autoDoubleHighBid: (e.target as HTMLInputElement).checked })}
-            />
-          </label>
-          <label class="rule-item">
+            <div class="seg-pills">
+              {([16, 15] as const).map((mb) => (
+                <button
+                  key={mb}
+                  type="button"
+                  disabled={!isHost}
+                  class={`seg-pill ${rules.minBid === mb ? 'active' : ''}`}
+                  onClick={() => onUpdateRules({ minBid: mb })}
+                >
+                  {mb}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div class="rule-item">
             <span>Turn Timer</span>
-            <select
-              disabled={!isHost}
-              value={rules.turnTimerSeconds}
-              onChange={(e) => onUpdateRules({ turnTimerSeconds: Number((e.target as HTMLSelectElement).value) as GameRules['turnTimerSeconds'] })}
-            >
-              <option value={0}>Off</option>
-              <option value={20}>20s</option>
-              <option value={30}>30s</option>
-              <option value={45}>45s</option>
-            </select>
-          </label>
-          <label class="rule-item">
-            <span>Voice Chat</span>
-            <input
-              type="checkbox"
-              disabled={!isHost}
-              checked={rules.voiceAllowed}
-              onChange={(e) => onUpdateRules({ voiceAllowed: (e.target as HTMLInputElement).checked })}
-            />
-          </label>
+            <div class="seg-pills">
+              {([0, 20, 30, 45] as const).map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  disabled={!isHost}
+                  class={`seg-pill ${rules.turnTimerSeconds === sec ? 'active' : ''}`}
+                  onClick={() => onUpdateRules({ turnTimerSeconds: sec })}
+                >
+                  {sec === 0 ? 'Off' : `${sec}s`}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div class="rules-grid">
+          {(
+            [
+              ['Last Trick (+1)', 'lastTrickBonus'],
+              ['Double / Redouble', 'allowDoubleRedouble'],
+              ['0-pt Redeal', 'redealZeroPointInitialHand'],
+              ['4-Jacks Redeal', 'redealFourJacks'],
+              ['Must Overtrump', 'mustOvertrump'],
+              ['7th-Card Trump', 'allowSeventhCardTrump'],
+              ['Single Hand', 'allowSingleHand'],
+              ['Auto-Double ≥21', 'autoDoubleHighBid'],
+              ['Voice Chat', 'voiceAllowed']
+            ] as const
+          ).map(([label, key]) => {
+            const on = Boolean(rules[key]);
+            return (
+              <div class="rule-item" key={key}>
+                <span>{label}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={on}
+                  disabled={!isHost}
+                  class={`toggle-switch ${on ? 'on' : ''}`}
+                  onClick={() => onUpdateRules({ [key]: !on })}
+                >
+                  <span class="toggle-knob" />
+                </button>
+              </div>
+            );
+          })}
         </div>
       </div>
 

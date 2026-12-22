@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0] - 2026-12-22
+
+### Added
+- **2G-Resilient Multiplayer & Voice Stack:** Prioritized compact MQTT signaling with Nostr/Torrent fallback, low-overhead WebRTC ICE config, automatic voice stream reattachment for newly joined peers, 12 kbps mono Opus voice cap, and Android WebView audio unlock.
+- **Friends with Live Online Presence & Invites:** Separate modern social **Friends** modal with live Online/Offline status cards, short speakable 8-character Friend Codes (`XXXX-XXXX`), `#addfriend=` shareable invite links, and one-tap table invites.
+- **Integrated QR Scanner (Camera + Image Picker):** Built-in `jsqr` scanner supporting live rear camera and choosing QR pictures from files on both Android and Web.
+- **Custom Profile Avatars (Photos, Animated GIFs & Camera Capture):** Default player names, tap-to-edit avatar popover, animated GIF preservation, and resized camera/file photo uploads.
+- **Shareable Custom Skins & Themes Studio:** Upload custom card backs, table backgrounds, and K/Q/J/A character art, export/share via `T29SKIN-...` codes or `.json` files, plus a built-in **Slayer Corps (Anime)** theme.
+- **Immersive Fullscreen & Android Back Button Handling:** Edge-to-edge immersive mode (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`), dark obsidian launch splash, and clean back-stack navigation with double-back-to-exit.
+- **Dedicated Settings Modal:** File-based **Backup & Restore (.json)**, inline **Language** dropdown (`English` / `বাংলা`), and **Network Relay (TURN)** configuration.
+
+### Improved & Fixed
+- **Portrait & Landscape Table Layouts:** Dedicated isolated layouts for portrait and landscape with unified score HUDs, symmetric 4-seat alignment, proportional playing-card indices, and a dedicated bottom-right Quick Emote dock.
+- **Android Shuffle Animation:** Rewrote `ShuffleDeck` with double-`requestAnimationFrame` and GPU-composited 2D transforms for smooth 60fps animation on Android WebView.
+- **Redesigned Home & Lobby Flows:** Single-row top app bar, clean **Practice vs Bots** / **Host Table** / **Join Table** split, fun auto-generated table names with inline editing, modernized toggle/pill Table Rules, and prominent 2.5s auto-redeal banners.
+
 ## [1.0.0] - 2026-12-22
 
 ### Features

@@ -19,18 +19,22 @@ import {
   generateRoomCode,
   isNativeLanAvailable,
   loadProfile,
+  parseFriendCode,
   saveProfile,
   subscribeFriendChannel,
   type DiscoveredLanRoom,
+  type FriendChannelHandle,
   type FriendInvitePayload,
   type StoredProfile,
   type TableControllerListener,
   type VoiceState
 } from '@twenty9/net';
 import { playBidTap, playCardToss, playTrickWin, playTrumpReveal, triggerHaptic } from './audioFx.js';
+import { processAvatarFile } from './avatarUpload.js';
 import { STRINGS, type Lang } from './i18n.js';
 import { LobbyView } from './components/LobbyView.js';
-import { ProfileModal, ThemesModal, TutorialModal } from './components/Modals.js';
+import { FriendsModal, ProfileModal, SettingsModal, ThemesModal, TutorialModal } from './components/Modals.js';
+import { QrScannerModal, extractRoomCodeFromQr } from './components/QrScannerModal.js';
 import { TableView } from './components/TableView.js';
 import { PortraitAvatar } from './components/Avatars.js';
 import {
@@ -102,7 +106,15 @@ export function App() {
   });
 
   const [notice, setNotice] = useState<string>('');
-  const [modal, setModal] = useState<'none' | 'tutorial' | 'themes' | 'profile' | 'offline'>('none');
+  const [creatingTableMsg, setCreatingTableMsg] = useState<string>('');
+  const [modal, setModal] = useState<'none' | 'tutorial' | 'themes' | 'profile' | 'friends' | 'settings' | 'host' | 'join'>('none');
+  const [showHomeAvatarMenu, setShowHomeAvatarMenu] = useState<boolean>(false);
+  const [qrScanTarget, setQrScanTarget] = useState<'none' | 'room' | 'offline-offer'>('none');
+  const [onlineFriends, setOnlineFriends] = useState<Record<string, boolean>>({});
+  const friendChannelsRef = useRef<Map<string, FriendChannelHandle>>(new Map());
+  const homeAvatarFileRef = useRef<HTMLInputElement | null>(null);
+  const homeAvatarCamRef = useRef<HTMLInputElement | null>(null);
+  const lastBackPressRef = useRef<number>(0);
 
   // Active session state
   const [lobby, setLobby] = useState<LobbySnapshot | null>(null);
@@ -138,6 +150,7 @@ export function App() {
     mutedPeers: [],
     speakingPeers: [],
     localSpeaking: false,
+    lowBandwidthMode: true,
     error: null
   });
 
@@ -167,21 +180,56 @@ export function App() {
     saveProfile(profile);
   }, [profile]);
 
+  // Handle #addfriend=XXXX-XXXX share links automatically
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.hash.startsWith('#addfriend=')) {
+      const code = decodeURIComponent(window.location.hash.slice('#addfriend='.length));
+      const parsed = parseFriendCode(code);
+      if (parsed) {
+        setProfile((prev) => {
+          if (prev.friends.some((f) => f.playerId === parsed.playerId)) return prev;
+          return { ...prev, friends: [...prev.friends, parsed] };
+        });
+        setNotice(`Added ${parsed.nickname} to your friends!`);
+      }
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, []);
+
   useEffect(() => {
     if (profile.friends.length === 0 || typeof navigator === 'undefined' || !navigator.onLine) {
+      setOnlineFriends({});
       return;
     }
     const cleanups: (() => void)[] = [];
+    const channels = friendChannelsRef.current;
+    channels.clear();
     let cancelled = false;
     for (const f of profile.friends) {
-      void subscribeFriendChannel(f.pairSecret, (inv) => {
-        if (!cancelled && inv.fromPlayerId !== profile.identity.playerId) {
-          setIncomingInvite(inv);
+      void subscribeFriendChannel(
+        f.pairSecret,
+        (inv) => {
+          if (!cancelled && inv.fromPlayerId !== profile.identity.playerId) {
+            setIncomingInvite(inv);
+          }
+        },
+        (presence) => {
+          if (!cancelled) {
+            setOnlineFriends((prev) => ({ ...prev, [f.pairSecret]: presence.online }));
+          }
         }
-      })
+      )
         .then((ch) => {
-          if (cancelled) ch.leave();
-          else cleanups.push(ch.leave);
+          if (cancelled) {
+            ch.leave();
+          } else {
+            channels.set(f.pairSecret, ch);
+            cleanups.push(() => {
+              channels.delete(f.pairSecret);
+              ch.leave();
+            });
+          }
         })
         .catch(() => {});
     }
@@ -209,6 +257,8 @@ export function App() {
     setHostLost(false);
     setHostLostCheckpoint(null);
     setActiveEmotes({});
+    setNotice('');
+    setCreatingTableMsg('');
   };
 
   const handleAudioEvents = (events: readonly GameEvent[]) => {
@@ -297,11 +347,18 @@ export function App() {
     setNotice('');
   };
 
+  const generateFunTableName = (): string => {
+    const words = ['ROYAL', 'LUCKY', 'GOLD', 'KING', 'TRUMP', 'CROWN', 'ACE', 'JACK', 'CLUB', 'SPADE'];
+    const w = words[Math.floor(Math.random() * words.length)]!;
+    const num = Math.floor(10 + Math.random() * 89);
+    return `${w}-${num}`;
+  };
+
   const createOnlineTable = async (restoredCheckpoint?: MatchCheckpoint | null) => {
     cleanupSession();
     const p = ensureIdentity();
-    const code = generateRoomCode();
-    setNotice('Connecting to public signaling relays...');
+    const code = generateFunTableName();
+    setCreatingTableMsg(`Creating ${code}...`);
     try {
       const transport = await TrysteroTransport.connect(code, { turn: p.customTurn });
       trysteroRef.current = transport;
@@ -316,10 +373,11 @@ export function App() {
       );
       hostCtrlRef.current = host;
       setIsHost(true);
-      setNotice(`Online table ready (${transport.getDiagnostics().activeStrategy}). Share code ${code}.`);
+      setCreatingTableMsg('');
     } catch (err) {
+      setCreatingTableMsg('');
       setNotice(
-        `Online connection failed: ${err instanceof Error ? err.message : String(err)}. Try another network or Offline Hotspot mode.`
+        `Online connection failed: ${err instanceof Error ? err.message : String(err)}. Check your internet connection.`
       );
     }
   };
@@ -332,6 +390,11 @@ export function App() {
     }
     cleanupSession();
     const p = ensureIdentity();
+    const matchingLan = lanRooms.find((r) => r.roomCode.toUpperCase() === code.toUpperCase());
+    if (matchingLan) {
+      await joinAndroidLanRoom(matchingLan);
+      return;
+    }
     setNotice(`Joining ${code}...`);
     try {
       const transport = await TrysteroTransport.connect(code, { turn: p.customTurn });
@@ -395,8 +458,9 @@ export function App() {
 
   const startAndroidLanHost = async () => {
     cleanupSession();
+    setOfflineStatus('');
     const p = ensureIdentity();
-    const code = generateRoomCode();
+    const code = generateFunTableName();
     try {
       const transport = await NativeLanTransport.createHost(code, p.identity.nickname);
       initVoice(null, null);
@@ -436,31 +500,96 @@ export function App() {
     }
   };
 
+  const handleHomeAvatarFile = async (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const res = await processAvatarFile(file);
+    if (!res.ok) {
+      setNotice(res.error);
+      return;
+    }
+    setProfile((prev) => ({
+      ...prev,
+      identity: { ...prev.identity, avatar: res.dataUrl }
+    }));
+    setNotice(file.type === 'image/gif' ? 'Animated GIF profile picture set!' : 'Profile picture updated!');
+  };
+
   const handleInviteFriend = async (pairSecret: string) => {
-    if (!lobby || lobby.roomCode === 'BOT-TABLE') {
-      setNotice('Create an Online Table first to invite a friend.');
+    let targetRoomCode = lobby && lobby.roomCode !== 'BOT-TABLE' ? lobby.roomCode : null;
+    if (!targetRoomCode) {
+      await createOnlineTable();
+      targetRoomCode = trysteroRef.current?.roomCode ?? null;
+    }
+    if (!targetRoomCode) {
+      setNotice('Could not create an online table to invite your friend.');
+      return;
+    }
+    const payload: FriendInvitePayload = {
+      fromPlayerId: profile.identity.playerId,
+      fromNickname: profile.identity.nickname || 'Player',
+      roomCode: targetRoomCode,
+      sentAt: Date.now()
+    };
+    const existing = friendChannelsRef.current.get(pairSecret);
+    if (existing) {
+      existing.sendInvite(payload);
+      setNotice(`Invite sent for room ${targetRoomCode}!`);
       return;
     }
     try {
       const ch = await subscribeFriendChannel(pairSecret, () => {});
-      ch.sendInvite({
-        fromPlayerId: profile.identity.playerId,
-        fromNickname: profile.identity.nickname || 'Player',
-        roomCode: lobby.roomCode,
-        sentAt: Date.now()
-      });
+      ch.sendInvite(payload);
       setTimeout(() => ch.leave(), 3000);
-      setNotice('Invite sent.');
+      setNotice(`Invite sent for room ${targetRoomCode}!`);
     } catch {
       setNotice('Could not send invite (check internet connection).');
     }
   };
 
   useEffect(() => {
-    if (lobby && modal === 'offline') {
+    if (lobby && (modal === 'host' || modal === 'join')) {
       setModal('none');
     }
   }, [lobby, modal]);
+
+  // Android hardware back button handler (called by MainActivity.java)
+  useEffect(() => {
+    const win = window as unknown as { __twenty9HandleBack?: () => boolean };
+    win.__twenty9HandleBack = () => {
+      if (qrScanTarget !== 'none') {
+        setQrScanTarget('none');
+        return true;
+      }
+      if (showHomeAvatarMenu) {
+        setShowHomeAvatarMenu(false);
+        return true;
+      }
+      if (modal !== 'none') {
+        setModal('none');
+        return true;
+      }
+      if (lobby || view) {
+        cleanupSession();
+        return true;
+      }
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2000) {
+        return false; // allow Android to exit app on double-back
+      }
+      lastBackPressRef.current = now;
+      setNotice('Press back again to exit');
+      setTimeout(() => {
+        setNotice((prev) => (prev === 'Press back again to exit' ? '' : prev));
+      }, 2000);
+      return true;
+    };
+    return () => {
+      delete win.__twenty9HandleBack;
+    };
+  }, [qrScanTarget, showHomeAvatarMenu, modal, lobby, view]);
 
   const mySeat: Seat = isHost
     ? hostCtrlRef.current?.getHostSeat() ?? 0
@@ -510,6 +639,9 @@ export function App() {
         lobby={lobby}
         isHost={isHost}
         mySeat={mySeat}
+        friends={profile.friends}
+        onlineFriends={onlineFriends}
+        onInviteFriend={(secret) => void handleInviteFriend(secret)}
         offlineQrTransport={offlineQrRef.current}
         onUpdateRules={(partial: Partial<GameRules>) => hostCtrlRef.current?.updateRules(partial)}
         onToggleLock={() => hostCtrlRef.current?.setLocked(!lobby.locked)}
@@ -526,18 +658,29 @@ export function App() {
 
   return (
     <div class="home-shell">
-      <header class="home-header">
-        <div>
-          <h1 class="brand-title">{t.appTitle}</h1>
-          <p class="brand-subtitle">{t.subtitle}</p>
+      <header class="top-app-bar">
+        <div class="brand-lockup">
+          <span class="brand-mark">29</span>
+          <span class="brand-wordmark">Twenty-Nine</span>
         </div>
-        <button
-          type="button"
-          class="btn btn-sm btn-ghost"
-          onClick={() => setPrefs((p) => ({ ...p, lang: p.lang === 'en' ? 'bn' : 'en' }))}
-        >
-          {t.language}
-        </button>
+        <div class="top-bar-actions">
+          <button
+            type="button"
+            class="lang-pill"
+            title="Settings"
+            onClick={() => setModal('settings')}
+          >
+            ⚙ Settings
+          </button>
+          <button
+            type="button"
+            class="top-profile-btn"
+            title="My Profile"
+            onClick={() => setModal('profile')}
+          >
+            <PortraitAvatar avatarKey={profile.identity.avatar} seedIndex={0} size={36} />
+          </button>
+        </div>
       </header>
 
       {incomingInvite && (
@@ -571,55 +714,110 @@ export function App() {
         </div>
       )}
 
-      {/* Identity */}
-      <section class="panel col">
-        <label class="col" style={{ gap: '0.35rem' }}>
-          <span class="field-label">{t.nickname}</span>
-          <div class="row">
-            <span class="avatar-chip" aria-hidden="true">
-              <PortraitAvatar avatarKey={profile.identity.avatar} seedIndex={0} size={44} />
-            </span>
-            <input
-              class="input"
-              style={{ flex: 1 }}
-              maxLength={24}
-              placeholder={t.nicknamePlaceholder}
-              value={profile.identity.nickname}
-              onInput={(e) =>
-                setProfile((prev) => ({
-                  ...prev,
-                  identity: { ...prev.identity, nickname: (e.target as HTMLInputElement).value }
-                }))
-              }
-            />
+      <div class="home-grid">
+        {/* Identity & Profile Card (tap avatar to reveal Photo/GIF/Capture options) */}
+        <section class="panel col profile-hero-card">
+          <div class="row" style={{ gap: '0.75rem', alignItems: 'center' }}>
+            <button
+              type="button"
+              class="avatar-chip avatar-btn"
+              title="Tap to change photo or GIF"
+              onClick={() => setShowHomeAvatarMenu((v) => !v)}
+            >
+              <PortraitAvatar avatarKey={profile.identity.avatar} seedIndex={0} size={56} />
+            </button>
+            <div class="col" style={{ flex: 1, gap: '0.35rem' }}>
+              <span class="field-label">{t.nickname}</span>
+              <input
+                class="input"
+                maxLength={24}
+                placeholder={t.nicknamePlaceholder}
+                value={profile.identity.nickname}
+                onInput={(e) =>
+                  setProfile((prev) => ({
+                    ...prev,
+                    identity: { ...prev.identity, nickname: (e.target as HTMLInputElement).value }
+                  }))
+                }
+              />
+            </div>
           </div>
-        </label>
-      </section>
-
-      {/* Play Modes */}
-      <section class="panel col">
-        <button type="button" class="btn btn-primary btn-lg" onClick={startPracticeBots}>
-          <IconBot size={18} /> {t.practiceBots}
-        </button>
-        <button type="button" class="btn btn-lg" onClick={() => void createOnlineTable()}>
-          <IconGlobe size={18} /> {t.createOnline}
-        </button>
-        <div class="row">
           <input
-            class="input"
-            style={{ flex: 1 }}
-            placeholder={t.roomCodePlaceholder}
-            value={roomInput}
-            onInput={(e) => setRoomInput((e.target as HTMLInputElement).value)}
+            ref={homeAvatarFileRef}
+            type="file"
+            accept="image/*,image/gif"
+            hidden
+            onChange={(e) => {
+              setShowHomeAvatarMenu(false);
+              void handleHomeAvatarFile(e);
+            }}
           />
-          <button type="button" class="btn" onClick={() => void joinOnlineTable()}>
-            {t.join}
+          <input
+            ref={homeAvatarCamRef}
+            type="file"
+            accept="image/*"
+            capture="user"
+            hidden
+            onChange={(e) => {
+              setShowHomeAvatarMenu(false);
+              void handleHomeAvatarFile(e);
+            }}
+          />
+          {showHomeAvatarMenu && (
+            <div class="avatar-popover-sheet row" style={{ justifyContent: 'space-between' }}>
+              <button type="button" class="btn btn-sm btn-primary" onClick={() => homeAvatarFileRef.current?.click()}>
+                Photo / GIF
+              </button>
+              <button type="button" class="btn btn-sm" onClick={() => homeAvatarCamRef.current?.click()}>
+                Capture
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm btn-ghost"
+                onClick={() => {
+                  setShowHomeAvatarMenu(false);
+                  setModal('profile');
+                }}
+              >
+                All Options
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* Play Modes: Clean 3-action layout (Solo / Host / Join) */}
+        <section class="panel col" style={{ gap: '0.7rem' }}>
+          <button type="button" class="btn btn-primary btn-lg" onClick={startPracticeBots}>
+            <IconBot size={18} /> {t.practiceBots}
           </button>
-        </div>
-        <button type="button" class="btn btn-lg" onClick={() => setModal('offline')}>
-          <IconWifi size={18} /> {t.offlineMode}
-        </button>
-      </section>
+          <div class="play-split-grid">
+            <button
+              type="button"
+              class="play-tile"
+              onClick={() => {
+                setOfflineStatus('');
+                setModal('host');
+              }}
+            >
+              <span class="play-tile-icon"><IconGlobe size={20} /></span>
+              <strong class="play-tile-title">Host Table</strong>
+              <span class="play-tile-sub">Online or Local Wi-Fi</span>
+            </button>
+            <button
+              type="button"
+              class="play-tile"
+              onClick={() => {
+                setOfflineStatus('');
+                setModal('join');
+              }}
+            >
+              <span class="play-tile-icon"><IconWifi size={20} /></span>
+              <strong class="play-tile-title">Join Table</strong>
+              <span class="play-tile-sub">Code, QR, or Nearby</span>
+            </button>
+          </div>
+        </section>
+      </div>
 
       {/* Secondary Utility Row */}
       <nav class="utility-row">
@@ -629,8 +827,13 @@ export function App() {
         <button type="button" class="btn btn-sm btn-ghost" onClick={() => setModal('themes')}>
           <IconPalette size={15} /> {t.themes}
         </button>
-        <button type="button" class="btn btn-sm btn-ghost" onClick={() => setModal('profile')}>
-          <IconUsers size={15} /> {t.friendsProfile}
+        <button type="button" class="btn btn-sm btn-ghost" onClick={() => setModal('friends')}>
+          <IconUsers size={15} /> Friends
+          {Object.values(onlineFriends).filter(Boolean).length > 0 && (
+            <span class="hud-pill accent" style={{ padding: '0.1rem 0.45rem', fontSize: '0.7rem' }}>
+              {Object.values(onlineFriends).filter(Boolean).length}
+            </span>
+          )}
         </button>
       </nav>
 
@@ -666,82 +869,224 @@ export function App() {
           lang={prefs.lang}
           profile={profile}
           onUpdateProfile={setProfile}
-          onInviteFriend={lobby ? handleInviteFriend : undefined}
           onClose={() => setModal('none')}
         />
       )}
 
-      {modal === 'offline' && (
+      {modal === 'friends' && (
+        <FriendsModal
+          profile={profile}
+          onlineFriends={onlineFriends}
+          onUpdateProfile={setProfile}
+          onInviteFriend={(secret) => void handleInviteFriend(secret)}
+          onClose={() => setModal('none')}
+        />
+      )}
+
+      {modal === 'settings' && (
+        <SettingsModal
+          lang={prefs.lang}
+          profile={profile}
+          onToggleLang={() => setPrefs((p) => ({ ...p, lang: p.lang === 'en' ? 'bn' : 'en' }))}
+          onUpdateProfile={setProfile}
+          onClose={() => setModal('none')}
+        />
+      )}
+
+      {modal === 'host' && (
         <div class="modal-backdrop" onClick={() => setModal('none')}>
           <div class="modal-card" onClick={(e) => e.stopPropagation()}>
             <div class="modal-header">
-              <h3 class="modal-title">{t.offlineMode}</h3>
+              <h3 class="modal-title">Host a Table</h3>
               <button type="button" class="btn btn-sm btn-ghost" onClick={() => setModal('none')}>
                 <IconClose size={16} />
               </button>
             </div>
-            <div class="muted">{t.offlineTip}</div>
 
-            {isNativeLanAvailable() && (
-              <div class="col">
-                <button type="button" class="btn btn-primary" onClick={() => void startAndroidLanHost()}>
-                  <IconWifi size={16} /> {t.offlineHostAndroid}
-                </button>
-                <button type="button" class="btn" onClick={() => void scanAndroidLanRooms()}>
-                  {t.offlineScanAndroid}
-                </button>
-                {lanRooms.map((r) => (
-                  <button
-                    key={`${r.hostIp}:${r.port}`}
-                    type="button"
-                    class="btn btn-sm"
-                    onClick={() => void joinAndroidLanRoom(r)}
-                  >
-                    Join {r.hostName} ({r.roomCode})
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <button type="button" class="btn btn-primary" onClick={startOfflineQrHost}>
-              {t.offlineHostQr}
-            </button>
-
-            <div class="col">
-              <strong>{t.offlineJoinQr}</strong>
-              <textarea
-                class="input"
-                rows={3}
-                placeholder="Paste host's T29-... Offer code here"
-                value={offlineOfferInput}
-                onInput={(e) => setOfflineOfferInput((e.target as HTMLTextAreaElement).value)}
-              />
-              <button type="button" class="btn btn-sm" onClick={() => void handleJoinOfflineQrOffer()}>
-                Generate Answer Code
-              </button>
-              {offlineAnswerCode && (
-                <div class="col">
-                  {offlineAnswerQr && (
-                    <div class="qr-box">
-                      <img src={offlineAnswerQr} alt="Offline Answer QR" width={160} height={160} />
-                    </div>
-                  )}
-                  <div class="row">
-                    <input class="input" value={offlineAnswerCode} readOnly style={{ flex: 1 }} />
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      onClick={() => void navigator.clipboard?.writeText(offlineAnswerCode)}
-                    >
-                      Copy
-                    </button>
-                  </div>
+            <div class="col" style={{ gap: '0.7rem' }}>
+              <button
+                type="button"
+                class="mode-option-card primary"
+                onClick={() => {
+                  setModal('none');
+                  void createOnlineTable();
+                }}
+              >
+                <div class="mode-option-head">
+                  <IconGlobe size={19} />
+                  <strong>Online Table (Anywhere)</strong>
                 </div>
+                <span class="mode-option-desc">
+                  Anyone in the world can join using your room code, link, QR, or friend invite.
+                </span>
+              </button>
+
+              {isNativeLanAvailable() ? (
+                <button
+                  type="button"
+                  class="mode-option-card"
+                  onClick={() => void startAndroidLanHost()}
+                >
+                  <div class="mode-option-head">
+                    <IconWifi size={19} />
+                    <strong>Local Wi-Fi Table (Same Room)</strong>
+                  </div>
+                  <span class="mode-option-desc">
+                    No internet needed—friends on the same Wi-Fi or hotspot can find and join in 1 tap.
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  class="mode-option-card"
+                  onClick={startOfflineQrHost}
+                >
+                  <div class="mode-option-head">
+                    <IconWifi size={19} />
+                    <strong>Local Wi-Fi Table (Same Room)</strong>
+                  </div>
+                  <span class="mode-option-desc">
+                    No internet needed—friends on the same Wi-Fi scan your QR code to join.
+                  </span>
+                </button>
               )}
-              {offlineStatus && <div class="notice-bar">{offlineStatus}</div>}
             </div>
+
+            {offlineStatus && <div class="notice-bar">{offlineStatus}</div>}
           </div>
         </div>
+      )}
+
+      {modal === 'join' && (
+        <div class="modal-backdrop" onClick={() => setModal('none')}>
+          <div class="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div class="modal-header">
+              <h3 class="modal-title">Join a Table</h3>
+              <button type="button" class="btn btn-sm btn-ghost" onClick={() => setModal('none')}>
+                <IconClose size={16} />
+              </button>
+            </div>
+
+            <div class="col" style={{ gap: '0.75rem' }}>
+              {/* Online: Room Code or QR */}
+              <div class="offline-card col">
+                <div class="mode-option-head">
+                  <IconGlobe size={17} />
+                  <strong>Online Table (Code or QR)</strong>
+                </div>
+                <div class="row">
+                  <input
+                    class="input"
+                    style={{ flex: 1 }}
+                    placeholder={t.roomCodePlaceholder}
+                    value={roomInput}
+                    onInput={(e) => setRoomInput((e.target as HTMLInputElement).value)}
+                  />
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setModal('none');
+                      void joinOnlineTable();
+                    }}
+                  >
+                    {t.join}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onClick={() => {
+                    setModal('none');
+                    setQrScanTarget('room');
+                  }}
+                >
+                  Scan Room QR (Camera or Picture)
+                </button>
+              </div>
+
+              {/* Local Wi-Fi: Auto-scan nearby on Android, QR on Web */}
+              {isNativeLanAvailable() ? (
+                <div class="offline-card col">
+                  <div class="mode-option-head">
+                    <IconWifi size={17} />
+                    <strong>Local Wi-Fi (Same Room)</strong>
+                  </div>
+                  <span class="muted">Connect to the host's Wi-Fi or hotspot, then scan to join in 1 tap.</span>
+                  <button type="button" class="btn btn-primary btn-sm" onClick={() => void scanAndroidLanRooms()}>
+                    Scan Nearby Tables
+                  </button>
+                  {lanRooms.length > 0 && (
+                    <div class="col" style={{ gap: '0.4rem' }}>
+                      {lanRooms.map((r) => (
+                        <button
+                          key={`${r.hostIp}:${r.port}`}
+                          type="button"
+                          class="btn btn-sm"
+                          style={{ justifyContent: 'space-between' }}
+                          onClick={() => void joinAndroidLanRoom(r)}
+                        >
+                          <span>{r.hostName}</span>
+                          <span class="hud-pill accent">Join {r.roomCode}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div class="offline-card col">
+                  <div class="mode-option-head">
+                    <IconWifi size={17} />
+                    <strong>Local Wi-Fi (Same Room)</strong>
+                  </div>
+                  <span class="muted">Scan the host's QR code on the same Wi-Fi to connect.</span>
+                  <button type="button" class="btn btn-primary btn-sm" onClick={() => setQrScanTarget('offline-offer')}>
+                    Scan Host QR
+                  </button>
+                  {offlineAnswerCode && (
+                    <div class="col" style={{ marginTop: '0.35rem' }}>
+                      <span class="field-label">Show this Reply QR to the Host:</span>
+                      {offlineAnswerQr && (
+                        <div class="qr-box">
+                          <img src={offlineAnswerQr} alt="Reply QR" width={156} height={156} />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {offlineStatus && <div class="notice-bar">{offlineStatus}</div>}
+          </div>
+        </div>
+      )}
+
+      {creatingTableMsg && (
+        <div class="modal-backdrop" style={{ zIndex: 80 }}>
+          <div class="loading-pill-card">
+            <span class="loading-spinner" aria-hidden="true" />
+            <strong>{creatingTableMsg}</strong>
+          </div>
+        </div>
+      )}
+
+      {qrScanTarget !== 'none' && (
+        <QrScannerModal
+          title={qrScanTarget === 'room' ? 'Scan Room Invite QR' : 'Scan Offline Offer QR'}
+          onScan={(decoded) => {
+            const target = qrScanTarget;
+            setQrScanTarget('none');
+            if (target === 'room') {
+              const code = extractRoomCodeFromQr(decoded);
+              setRoomInput(code);
+              void joinOnlineTable(code);
+            } else {
+              setOfflineOfferInput(decoded);
+            }
+          }}
+          onClose={() => setQrScanTarget('none')}
+        />
       )}
     </div>
   );

@@ -255,15 +255,29 @@ export function CardView({
       aria-label={`${card.rank} of ${card.suit}`}
       style={{ ...fanStyle, color }}
     >
-      {/* Top-left stacked index (always crisp in tight fan) */}
+      {/* Top-left stacked index (scales proportionally, never overlaps inner frame) */}
       <span class="fc-index fc-tl">
         <span class="fc-rank">{card.rank}</span>
-        <SuitSvg suit={card.suit} size={compact ? 12 : 14} color={color} />
+        <span class="fc-suit"><SuitSvg suit={card.suit} size={12} color={color} /></span>
       </span>
 
       {/* Center artistic foil field */}
       <span class="fc-body">
-        {card.rank === 'K' || card.rank === 'Q' || card.rank === 'J' ? (
+        {(card.rank === 'K' || card.rank === 'Q' || card.rank === 'J' || card.rank === 'A') &&
+        theme.assets?.courtArt?.[card.rank] ? (
+          <img
+            src={theme.assets.courtArt[card.rank]}
+            alt=""
+            class="fc-custom-art"
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              borderRadius: '5px',
+              border: `1px solid ${color}`
+            }}
+          />
+        ) : card.rank === 'K' || card.rank === 'Q' || card.rank === 'J' ? (
           <CourtArtwork rank={card.rank} suit={card.suit} color={color} />
         ) : card.rank === 'A' ? (
           <AceArtwork suit={card.suit} color={color} />
@@ -275,7 +289,7 @@ export function CardView({
       {/* Mirrored bottom-right index */}
       <span class="fc-index fc-br">
         <span class="fc-rank">{card.rank}</span>
-        <SuitSvg suit={card.suit} size={compact ? 12 : 14} color={color} />
+        <span class="fc-suit"><SuitSvg suit={card.suit} size={12} color={color} /></span>
       </span>
 
       {/* Point value tag (+3, +2, +1, 0) when displayed on played trick cards */}
@@ -292,11 +306,14 @@ export function CardView({
 
 export function CardBack({ theme, small = false }: { theme: ThemeManifest; small?: boolean }) {
   const { cardBackBg, cardBackPattern, cardBackAccent } = theme.colors;
+  const bg = theme.assets?.cardBackImage
+    ? `url("${theme.assets.cardBackImage}") center / cover no-repeat`
+    : `repeating-linear-gradient(45deg, ${cardBackPattern} 0 4px, ${cardBackBg} 4px 8px)`;
   return (
     <div
       class={`card-back ${small ? 'small' : ''}`}
       style={{
-        background: `repeating-linear-gradient(45deg, ${cardBackPattern} 0 4px, ${cardBackBg} 4px 8px)`,
+        background: bg,
         borderColor: cardBackAccent
       }}
       aria-hidden="true"

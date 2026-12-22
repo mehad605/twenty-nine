@@ -119,10 +119,57 @@ export const NORDIC_VAMPIRE_THEME: ThemeManifest = {
   }
 };
 
+const ICHIMATSU_SVG =
+  "data:image/svg+xml," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#0b0f10"/><rect width="12" height="12" fill="#1b9c6e"/><rect x="12" y="12" width="12" height="12" fill="#1b9c6e"/></svg>'
+  );
+
+export const SLAYER_CORPS_THEME: ThemeManifest = {
+  id: 'slayer-corps',
+  name: 'Slayer Corps (Anime)',
+  nameBn: 'স্লেয়ার কর্পস (অ্যানিমে)',
+  version: '1.0.0',
+  author: 'Twenty-Nine Project',
+  license: 'MIT',
+  description: 'Emerald & obsidian ichimatsu haori card backs with crimson flame & wisteria accents.',
+  cardBackStyle: 'ichimatsu',
+  fontDisplay: '"Cormorant Garamond", Georgia, serif',
+  fontBody: '"DM Sans", system-ui, -apple-system, sans-serif',
+  colors: {
+    tableBg: '#0b0a14',
+    tableRadial: '#26183b',
+    tableBorder: '#27d39766',
+    surface: '#141122',
+    surfaceMuted: '#201a36',
+    text: '#f5f0ff',
+    textMuted: '#b8a8d8',
+    accent: '#27d397',
+    accentText: '#091410',
+    danger: '#ff4d6d',
+    cardFace: '#12101c',
+    cardBorder: '#27d39788',
+    cardBackBg: '#0b0f10',
+    cardBackPattern: '#1b9c6e',
+    cardBackAccent: '#ff4d6d',
+    suitBlack: '#e8fdf5',
+    suitRed: '#ff4d6d'
+  },
+  assets: {
+    cardBackImage: ICHIMATSU_SVG
+  },
+  sounds: {
+    cardPlayHz: 260,
+    trickWinHz: 660,
+    trumpRevealHz: 440
+  }
+};
+
 export const BUILTIN_THEMES: readonly ThemeManifest[] = [
   CLEAN_CLASSIC_THEME,
   DARK_ON_SILVER_THEME,
-  NORDIC_VAMPIRE_THEME
+  NORDIC_VAMPIRE_THEME,
+  SLAYER_CORPS_THEME
 ];
 
 export function applyThemeCssVars(theme: ThemeManifest, root: HTMLElement = document.documentElement): void {
@@ -146,4 +193,19 @@ export function applyThemeCssVars(theme: ThemeManifest, root: HTMLElement = docu
   root.style.setProperty('--t-suit-red', c.suitRed);
   root.style.setProperty('--t-font-display', theme.fontDisplay);
   root.style.setProperty('--t-font-body', theme.fontBody);
+
+  if (theme.assets?.cardBackImage) {
+    root.style.setProperty('--t-card-back-image', `url("${theme.assets.cardBackImage}")`);
+  } else {
+    root.style.removeProperty('--t-card-back-image');
+  }
+
+  if (theme.assets?.tableBgImage) {
+    root.style.setProperty(
+      '--t-table-bg-image',
+      `linear-gradient(rgba(8, 9, 14, 0.62), rgba(8, 9, 14, 0.72)), url("${theme.assets.tableBgImage}")`
+    );
+  } else {
+    root.style.removeProperty('--t-table-bg-image');
+  }
 }

@@ -207,6 +207,23 @@ export function IconInfo({ size = 15, class: cls }: IconProps) {
   );
 }
 
+export function IconList({ size = 15, class: cls }: IconProps) {
+  return (
+    <svg {...baseProps(size, cls)}>
+      <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+    </svg>
+  );
+}
+
+export function IconSmile({ size = 15, class: cls }: IconProps) {
+  return (
+    <svg {...baseProps(size, cls)}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8.5 14.5a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01" />
+    </svg>
+  );
+}
+
 export function SuitSvg({
   suit,
   size = 16,

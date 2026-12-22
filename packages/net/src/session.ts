@@ -522,8 +522,8 @@ export class HostTableController {
 
     const phase = this.match.hand.phase;
     if (phase === 'HAND_OVER' && this.match.hand.outcome?.type === 'REDEAL') {
-      // Smoothly auto-redeal without forcing a blocking modal click
-      const redealDelay = this.botDelayMs > 50 ? 1100 : this.botDelayMs;
+      // Smoothly auto-redeal after giving players time to read the redeal reason
+      const redealDelay = this.botDelayMs > 50 ? 2500 : this.botDelayMs;
       this.botTimer = setTimeout(() => {
         if (!this.match || this.match.hand?.phase !== 'HAND_OVER') return;
         this.processAction(0, { type: 'START_HAND' });

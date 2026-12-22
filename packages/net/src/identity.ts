@@ -27,11 +27,12 @@ function randomHex(bytesLen: number): string {
 }
 
 export function createDefaultProfile(nickname = ''): StoredProfile {
+  const shortTag = randomHex(2).toUpperCase();
   return {
     identity: {
       playerId: `p_${randomHex(10)}`,
-      nickname,
-      avatar: AVATAR_CHOICES[0]
+      nickname: nickname || `Player ${shortTag}`,
+      avatar: 'p1'
     },
     sessionToken: randomHex(16),
     friends: [],
@@ -94,7 +95,12 @@ export function importProfileJson(rawJson: string): { ok: true; profile: StoredP
       identity: {
         playerId: id.playerId.slice(0, 64),
         nickname: typeof id.nickname === 'string' ? id.nickname.slice(0, 32) : '',
-        avatar: typeof id.avatar === 'string' ? id.avatar.slice(0, 16) : AVATAR_CHOICES[0]
+        avatar:
+          typeof id.avatar === 'string'
+            ? id.avatar.startsWith('data:image/')
+              ? id.avatar.slice(0, 650_000)
+              : id.avatar.slice(0, 256)
+            : 'p1'
       },
       sessionToken: obj.sessionToken.slice(0, 128),
       friends: Array.isArray(obj.friends) ? (obj.friends as SavedFriend[]) : [],
@@ -107,19 +113,45 @@ export function importProfileJson(rawJson: string): { ok: true; profile: StoredP
   }
 }
 
+const FRIEND_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/**
+ * Generates a short, human-speakable, deterministic 8-char friend code (XXXX-XXXX)
+ * from the player's sessionToken so it's easy to tell a friend and produces a crisp,
+ * low-density QR code readable by any scanner.
+ */
 export function createFriendCode(profile: StoredProfile): string {
-  const payload = {
-    p: profile.identity.playerId,
-    n: profile.identity.nickname || 'Player',
-    a: profile.identity.avatar,
-    s: randomHex(8)
-  };
-  return btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+  const seed = (profile.sessionToken || profile.identity.playerId || 'twenty9').toLowerCase();
+  let out = '';
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  for (let i = 0; i < 8; i++) {
+    hash = Math.imul(hash ^ (i + 17), 16777619) >>> 0;
+    out += FRIEND_CODE_ALPHABET[hash % FRIEND_CODE_ALPHABET.length];
+  }
+  return `${out.slice(0, 4)}-${out.slice(4, 8)}`;
 }
 
 export function parseFriendCode(code: string): SavedFriend | null {
+  const trimmed = code.trim();
+  // Support new short XXXX-XXXX (or 8-char) friend codes
+  const shortNorm = trimmed.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (/^[A-Z0-9]{8}$/.test(shortNorm)) {
+    const formatted = `${shortNorm.slice(0, 4)}-${shortNorm.slice(4, 8)}`;
+    return {
+      playerId: `fc_${shortNorm}`,
+      nickname: `Friend ${shortNorm.slice(0, 4)}`,
+      avatar: 'p2',
+      pairSecret: `t29-friend-${shortNorm}`,
+      addedAt: Date.now()
+    };
+  }
+  // Backward compatibility for legacy base64 friend codes
   try {
-    const json = decodeURIComponent(escape(atob(code.trim())));
+    const json = decodeURIComponent(escape(atob(trimmed)));
     const obj = JSON.parse(json) as Record<string, unknown>;
     if (typeof obj.p !== 'string' || typeof obj.n !== 'string' || typeof obj.s !== 'string') {
       return null;
@@ -127,7 +159,7 @@ export function parseFriendCode(code: string): SavedFriend | null {
     return {
       playerId: obj.p,
       nickname: obj.n.slice(0, 32),
-      avatar: typeof obj.a === 'string' ? obj.a.slice(0, 16) : '🃏',
+      avatar: typeof obj.a === 'string' ? obj.a.slice(0, 16) : 'p2',
       pairSecret: obj.s,
       addedAt: Date.now()
     };

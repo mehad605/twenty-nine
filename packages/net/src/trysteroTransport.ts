@@ -7,7 +7,7 @@ import {
   type TransportDiagnostics
 } from './transport.js';
 
-export type SignalingStrategy = 'nostr' | 'mqtt' | 'torrent';
+export type SignalingStrategy = 'mqtt' | 'nostr' | 'torrent';
 
 interface TrysteroRoomLike {
   makeAction<T>(namespace: string): [
@@ -19,6 +19,7 @@ interface TrysteroRoomLike {
   addStream?(stream: MediaStream, targetPeers?: string | string[] | null): void;
   removeStream?(stream: MediaStream, targetPeers?: string | string[] | null): void;
   onPeerStream?(cb: (stream: MediaStream, peerId: string) => void): void;
+  getPeers?(): Record<string, RTCPeerConnection>;
   leave(): void;
 }
 
@@ -40,7 +41,29 @@ async function loadStrategyJoinRoom(strategy: SignalingStrategy): Promise<
 }
 
 /**
- * Online P2P transport backed by Trystero with multi-strategy fallback (Nostr -> MQTT -> Torrent).
+ * Constrain WebRTC audio senders to ultra-low-bitrate mono Opus (12 kbps) so voice works cleanly even on 2G.
+ */
+function applyLowBitrateAudio(pc: RTCPeerConnection, maxBitrate = 12_000): void {
+  try {
+    for (const sender of pc.getSenders()) {
+      if (sender.track?.kind === 'audio') {
+        const params = sender.getParameters();
+        if (!params.encodings || params.encodings.length === 0) {
+          params.encodings = [{}];
+        }
+        params.encodings[0]!.maxBitrate = maxBitrate;
+        void sender.setParameters(params).catch(() => {});
+      }
+    }
+  } catch {
+    // Ignore on browsers that don't support setParameters
+  }
+}
+
+/**
+ * Online P2P transport backed by Trystero with 2G-optimized multi-strategy fallback:
+ * MQTT (ultra-compact binary framing, 1-RTT) -> Nostr -> Torrent.
+ * Also auto-reattaches active voice streams to newly joined peers and caps audio bitrate for 2G.
  */
 export class TrysteroTransport implements GameTransport {
   readonly kind = 'online-trystero' as const;
@@ -48,8 +71,10 @@ export class TrysteroTransport implements GameTransport {
 
   private room: TrysteroRoomLike | null = null;
   private sendWire: ((data: WireMessage, target?: string | string[] | null) => Promise<void[]>) | null = null;
-  private activeStrategy: SignalingStrategy = 'nostr';
+  private activeStrategy: SignalingStrategy = 'mqtt';
   private failureHint: string | undefined;
+  private activeAudioStream: MediaStream | null = null;
+  private lowBandwidthVoice = true;
 
   private messageCbs = new Set<(peerId: string, msg: WireMessage) => void>();
   private joinCbs = new Set<(peerId: string) => void>();
@@ -64,7 +89,7 @@ export class TrysteroTransport implements GameTransport {
   static async connect(
     roomCode: string,
     config: TransportConfig = {},
-    preferredOrder: SignalingStrategy[] = ['nostr', 'mqtt', 'torrent']
+    preferredOrder: SignalingStrategy[] = ['mqtt', 'nostr', 'torrent']
   ): Promise<TrysteroTransport> {
     const instance = new TrysteroTransport(roomCode);
     const normalized = normalizeRoomCode(roomCode);
@@ -78,7 +103,12 @@ export class TrysteroTransport implements GameTransport {
           {
             appId: APP_ID,
             password: `t29-${normalized}`,
-            rtcConfig: { iceServers }
+            rtcConfig: {
+              iceServers,
+              iceCandidatePoolSize: 2,
+              bundlePolicy: 'max-bundle',
+              rtcpMuxPolicy: 'require'
+            }
           },
           `room-${normalized}`
         );
@@ -96,6 +126,19 @@ export class TrysteroTransport implements GameTransport {
         });
 
         room.onPeerJoin((peerId) => {
+          // Automatically share our active voice stream with newly joined peers
+          if (instance.activeAudioStream) {
+            try {
+              room.addStream?.(instance.activeAudioStream, peerId);
+              const peers = room.getPeers?.();
+              const pc = peers?.[peerId];
+              if (pc && instance.lowBandwidthVoice) {
+                setTimeout(() => applyLowBitrateAudio(pc, 12_000), 400);
+              }
+            } catch {
+              // Never interrupt gameplay
+            }
+          }
           for (const cb of instance.joinCbs) cb(peerId);
         });
 
@@ -114,16 +157,36 @@ export class TrysteroTransport implements GameTransport {
     }
 
     instance.failureHint =
-      'Could not reach public signaling relays (Nostr/MQTT/Torrent). Check internet connection or switch to Offline Hotspot mode.';
+      'Could not reach public signaling relays (MQTT/Nostr/Torrent). Check internet connection or switch to Offline Hotspot mode.';
     throw new Error(`All signaling strategies failed: ${String(lastError)}`);
   }
 
   addAudioStream(stream: MediaStream): void {
-    this.room?.addStream?.(stream);
+    this.activeAudioStream = stream;
+    try {
+      this.room?.addStream?.(stream);
+      if (this.lowBandwidthVoice) {
+        const peers = this.room?.getPeers?.();
+        if (peers) {
+          setTimeout(() => {
+            for (const pc of Object.values(peers)) {
+              applyLowBitrateAudio(pc, 12_000);
+            }
+          }, 400);
+        }
+      }
+    } catch {
+      // Ignore
+    }
   }
 
   removeAudioStream(stream: MediaStream): void {
-    this.room?.removeStream?.(stream);
+    this.activeAudioStream = null;
+    try {
+      this.room?.removeStream?.(stream);
+    } catch {
+      // Ignore
+    }
   }
 
   onPeerStream(cb: (stream: MediaStream, peerId: string) => void): () => void {
@@ -166,6 +229,7 @@ export class TrysteroTransport implements GameTransport {
 
   destroy(): void {
     this.destroyed = true;
+    this.activeAudioStream = null;
     try {
       this.room?.leave();
     } catch {
@@ -187,32 +251,69 @@ export interface FriendInvitePayload {
   readonly sentAt: number;
 }
 
+export interface FriendPresenceState {
+  readonly online: boolean;
+  readonly lastSeen: number;
+  readonly roomCode?: string;
+}
+
+export interface FriendChannelHandle {
+  sendInvite: (invite: FriendInvitePayload) => void;
+  leave: () => void;
+}
+
 /**
- * Lightweight serverless friend invite channel: subscribes to a hashed encrypted room
- * shared between two saved friends while both apps are open online.
+ * Lightweight 2G-friendly serverless friend presence & invite channel.
+ * Uses MQTT-first with Nostr fallback so friends see live Online status and can send instant table invites.
  */
 export async function subscribeFriendChannel(
   pairSecret: string,
-  onInvite: (invite: FriendInvitePayload) => void
-): Promise<{ sendInvite: (invite: FriendInvitePayload) => void; leave: () => void }> {
-  const joinRoom = await loadStrategyJoinRoom('nostr');
-  const room = joinRoom(
-    { appId: `${APP_ID}.friends`, password: pairSecret },
-    `friend-${pairSecret.slice(0, 12)}`
-  );
+  onInvite: (invite: FriendInvitePayload) => void,
+  onPresence?: (state: FriendPresenceState) => void
+): Promise<FriendChannelHandle> {
+  let room: TrysteroRoomLike | null = null;
+  for (const strategy of ['mqtt', 'nostr'] as SignalingStrategy[]) {
+    try {
+      const joinRoom = await loadStrategyJoinRoom(strategy);
+      room = joinRoom(
+        { appId: `${APP_ID}.friends`, password: pairSecret },
+        `friend-${pairSecret.slice(0, 12)}`
+      );
+      break;
+    } catch {
+      // Try next strategy
+    }
+  }
+  if (!room) {
+    return { sendInvite: () => {}, leave: () => {} };
+  }
+
+  const peerIds = new Set<string>();
   const [send, recv] = room.makeAction<FriendInvitePayload>('invite');
+
   recv((payload) => {
     if (payload && typeof payload.roomCode === 'string' && typeof payload.fromNickname === 'string') {
       onInvite(payload);
     }
   });
+
+  room.onPeerJoin((peerId) => {
+    peerIds.add(peerId);
+    onPresence?.({ online: true, lastSeen: Date.now() });
+  });
+
+  room.onPeerLeave((peerId) => {
+    peerIds.delete(peerId);
+    onPresence?.({ online: peerIds.size > 0, lastSeen: Date.now() });
+  });
+
   return {
     sendInvite: (invite) => {
       void send(invite).catch(() => {});
     },
     leave: () => {
       try {
-        room.leave();
+        room?.leave();
       } catch {
         // Ignore
       }

@@ -10,14 +10,15 @@ import { ShuffleDeck } from './ShuffleDeck.js';
 import {
   IconBell,
   IconBellOff,
-  IconChat,
   IconClose,
   IconCrown,
   IconEye,
   IconHistory,
+  IconList,
   IconLogOut,
   IconMic,
   IconMicOff,
+  IconSmile,
   IconVolume,
   IconVolumeOff,
   SuitSvg
@@ -291,9 +292,17 @@ export function TableView({
               `Last hand: ${who} ${delta > 0 ? `+${delta}` : delta} (${ev.outcome.bidderPoints}/${ev.outcome.effectiveTarget})`
             );
           } else {
-            const reasonLabel = ev.outcome.reason.replace(/_/g, ' ').toLowerCase();
-            setRedealToast(`Redeal (${reasonLabel}) — reshuffling...`);
-            schedule(() => setRedealToast(''), 1800);
+            const friendlyReasons: Record<string, string> = {
+              ZERO_POINT_INITIAL_HAND: '0-point initial hand',
+              FOUR_JACKS: 'All 4 Jacks in one hand',
+              BIDDER_NO_TRUMP: 'Bidder had no trump cards',
+              SEVENTH_CARD_NO_OTHER_TRUMP_POINT: '7th-card trump had no other trump points',
+              ALL_PASS: 'Everyone passed'
+            };
+            const reasonLabel =
+              friendlyReasons[ev.outcome.reason] ?? ev.outcome.reason.replace(/_/g, ' ').toLowerCase();
+            setRedealToast(`Redeal · ${reasonLabel}`);
+            schedule(() => setRedealToast(''), 3000);
           }
           break;
       }
@@ -378,12 +387,8 @@ export function TableView({
     needLine = `Double / Redouble?`;
   } else if (hand.phase === 'PLAYING' && target !== null && biddingTeam !== null) {
     const weCalled = biddingTeam === myTeam;
-    const bidderName = hand.highestBidder !== null ? lobby.seats[hand.highestBidder].nickname : '';
-    callTag = `${weCalled ? 'WE' : 'THEY'} CALLED ${target}${hand.doubleLevel > 1 ? ` ×${hand.doubleLevel}` : ''}`;
-    needLine =
-      remainingNeeded === 0
-        ? `${weCalled ? 'We' : 'They'} secured it! (${bidderPts}/${target})`
-        : `${weCalled ? 'We need' : 'They need'} ${remainingNeeded} more · ${bidderPts}/${target} (${bidderName})`;
+    callTag = `${weCalled ? 'US' : 'THEM'} ${target}${hand.doubleLevel > 1 ? ` ×${hand.doubleLevel}` : ''}`;
+    needLine = remainingNeeded === 0 ? `Made · ${bidderPts}/${target}` : `${bidderPts} / ${target}`;
   }
 
   const displayedTrick =
@@ -427,6 +432,16 @@ export function TableView({
         )}
 
         <div class="av-wrap">
+          {lobby.rules.voiceAllowed && (
+            <span
+              class={`av-audio-badge ${isSpeaking ? 'mic-live' : ''}`}
+              title={isSpeaking ? `${info.nickname} is speaking` : `${info.nickname}'s mic is off`}
+              aria-label={isSpeaking ? 'Mic active' : 'Mic off'}
+            >
+              {isSpeaking ? <IconMic size={11} /> : <IconMicOff size={11} />}
+            </span>
+          )}
+
           <div class="av">
             <PortraitAvatar avatarKey={info.avatar} seedIndex={s + 1} size={46} />
           </div>
@@ -439,7 +454,7 @@ export function TableView({
               aria-label={isMuted ? `Unmute ${info.nickname}` : `Mute ${info.nickname}`}
               title={isMuted ? 'Unmute player' : 'Mute player'}
             >
-              {isMuted ? <IconVolumeOff size={12} /> : <IconVolume size={12} />}
+              {isMuted ? <IconVolumeOff size={11} /> : <IconVolume size={11} />}
             </button>
           )}
         </div>
@@ -570,7 +585,7 @@ export function TableView({
             title="Hand Log"
             aria-label="Hand Log"
           >
-            <IconChat size={15} />
+            <IconList size={15} />
           </button>
           <button
             type="button"
@@ -778,32 +793,38 @@ export function TableView({
             <IconCrown size={14} /> {t.declarePair}
           </button>
         )}
+      </div>
 
+      {/* Dedicated Bottom-Right Quick Emote Dock (never shifts #A buttons off-center) */}
+      <div class="emote-dock">
+        {showEmotes && (
+          <div class="emote-drawer">
+            {EMOTE_LIST.map((em) => (
+              <button
+                key={em}
+                type="button"
+                class="k-btn bid-pop"
+                style={{ padding: '6px 11px', fontSize: '12px' }}
+                onClick={() => {
+                  onEmote(em);
+                  setShowEmotes(false);
+                }}
+              >
+                {t.emotes[em]}
+              </button>
+            ))}
+          </div>
+        )}
         <button
           type="button"
-          class="k-btn"
-          style={{ padding: '7px 11px' }}
+          class="k-tool-btn"
+          style={{ width: '36px', height: '36px' }}
           onClick={() => setShowEmotes((v) => !v)}
           aria-label="Quick emotes"
+          title="Quick emotes"
         >
-          <IconChat size={14} />
+          <IconSmile size={17} />
         </button>
-
-        {showEmotes &&
-          EMOTE_LIST.map((em) => (
-            <button
-              key={em}
-              type="button"
-              class="k-btn bid-pop"
-              style={{ padding: '6px 11px', fontSize: '12px' }}
-              onClick={() => {
-                onEmote(em);
-                setShowEmotes(false);
-              }}
-            >
-              {t.emotes[em]}
-            </button>
-          ))}
       </div>
 
       {/* Bottom Dock: Fanned Hand ABOVE (hidden during shuffle so cards fly in only when dealt!), Your Centered Avatar + Mic/Speaker BELOW */}
