@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.0] - 2026-12-22
+
+### Added
+- **Ready-Up & Host Handover Resilience:** Every connected human player can press **Ready** for the next hand (auto-deals when all are ready, or Host taps **Deal Now**), 30s idle-host automatic handover, immediate host handover when Host leaves, immediate bot takeover on disconnect, and strict original seat/team reservation on rejoin.
+- **In-Game Room Code & QR Viewer:** Accessible anytime during a match from the top-right table toolbar so Host and guests can always view or share the room code.
+- **Collision-Proof Online Room Codes:** Upgraded online room codes to `WORD-XXXX` (10.4M+ combinations) to eliminate room collisions at scale.
+- **Developer Architecture Deep-Dive & User FAQ:** Added [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [AGENTS.md](AGENTS.md), and an expanded FAQ + fresh human-paced visuals in [README.md](README.md).
+
+### Improved & Fixed
+- **Android-Only Local Wi-Fi:** Removed the browser-incompatible Local Wi-Fi option from the Web version so Web focuses cleanly on **Practice vs Bots** and **Online Table**.
+- **Updated Release Template:** Standardized GitHub Release notes across versions and fixed CI Android SDK/Maven mirror reliability.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

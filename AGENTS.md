@@ -15,6 +15,7 @@ Keep this repository consistent, fast, offline-first, and zero-cost to operate. 
 - **Optimize for 2G:** Keep payloads compact, voice constrained to mono 16kHz / 12 kbps Opus, and avoid heavy raster assets or blocking network calls.
 - **Voice must never break gameplay:** Catch all `getUserMedia`, WebAudio, and `<audio>` errors inside `VoiceManager`.
 - **Keep Portrait & Landscape isolated:** Put portrait-only rules in `@media (orientation: portrait)` and landscape-only rules in `@media (orientation: landscape) and (max-height: 540px)` so editing one never breaks the other.
+- **Keep README screenshots & gameplay GIF fresh:** Whenever visual UI changes (home screen, lobby, cards, table layout), regenerate `docs/media/home.png`, `docs/media/bidding.png`, `docs/media/gameplay.png`, and `docs/media/gameplay.gif` (paced at natural human speed, not sped-up) before releasing.
 - **UI craft consistency:** Use sleek `1px solid` borders (never dashed/dotted borders), proportional card corner indices (never overlapping `.fc-body`), clear distinct icons, and concise labels (avoid confusing "Offline" jargon for local Wi-Fi play).
 - **Android specifics:** Keep immersive fullscreen (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`), hardware back-button routing (`window.__twenty9HandleBack`), and dark `#090a0e` launch splash in `MainActivity.java` / `styles.xml`.
 

@@ -349,9 +349,12 @@ export function App() {
 
   const generateFunTableName = (): string => {
     const words = ['ROYAL', 'LUCKY', 'GOLD', 'KING', 'TRUMP', 'CROWN', 'ACE', 'JACK', 'CLUB', 'SPADE'];
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const w = words[Math.floor(Math.random() * words.length)]!;
-    const num = Math.floor(10 + Math.random() * 89);
-    return `${w}-${num}`;
+    const bytes = new Uint8Array(4);
+    crypto.getRandomValues(bytes);
+    const suffix = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+    return `${w}-${suffix}`;
   };
 
   const createOnlineTable = async (
@@ -803,12 +806,16 @@ export function App() {
               class="play-tile"
               onClick={() => {
                 setOfflineStatus('');
-                setModal('host');
+                if (isNativeLanAvailable()) {
+                  setModal('host');
+                } else {
+                  void createOnlineTable();
+                }
               }}
             >
               <span class="play-tile-icon"><IconGlobe size={20} /></span>
               <strong class="play-tile-title">Host Table</strong>
-              <span class="play-tile-sub">Online or Local Wi-Fi</span>
+              <span class="play-tile-sub">{isNativeLanAvailable() ? 'Online or Local Wi-Fi' : 'Online (Anywhere)'}</span>
             </button>
             <button
               type="button"
@@ -820,7 +827,7 @@ export function App() {
             >
               <span class="play-tile-icon"><IconWifi size={20} /></span>
               <strong class="play-tile-title">Join Table</strong>
-              <span class="play-tile-sub">Code, QR, or Nearby</span>
+              <span class="play-tile-sub">{isNativeLanAvailable() ? 'Code, QR, or Nearby' : 'Code or Scan QR'}</span>
             </button>
           </div>
         </section>
@@ -1012,8 +1019,8 @@ export function App() {
                 </button>
               </div>
 
-              {/* Local Wi-Fi: Auto-scan nearby on Android, QR on Web */}
-              {isNativeLanAvailable() ? (
+              {/* Local Wi-Fi: Android-only native auto-discovery */}
+              {isNativeLanAvailable() && (
                 <div class="offline-card col">
                   <div class="mode-option-head">
                     <IconWifi size={17} />
@@ -1037,51 +1044,6 @@ export function App() {
                           <span class="hud-pill accent">Join {r.roomCode}</span>
                         </button>
                       ))}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div class="offline-card col">
-                  <div class="mode-option-head">
-                    <IconWifi size={17} />
-                    <strong>Local Wi-Fi (Same Room)</strong>
-                  </div>
-                  <span class="muted">
-                    Browsers can't auto-scan Wi-Fi—scan the host's QR or enter their T29-... code below.
-                  </span>
-                  <button type="button" class="btn btn-primary btn-sm" onClick={() => setQrScanTarget('offline-offer')}>
-                    Scan Host QR
-                  </button>
-                  <div class="row">
-                    <input
-                      class="input"
-                      style={{ flex: 1 }}
-                      placeholder="Enter host's T29-... code"
-                      value={offlineOfferInput}
-                      onInput={(e) => setOfflineOfferInput((e.target as HTMLInputElement).value)}
-                    />
-                    <button type="button" class="btn btn-sm" onClick={() => void handleJoinOfflineQrOffer()}>
-                      Connect
-                    </button>
-                  </div>
-                  {offlineAnswerCode && (
-                    <div class="col" style={{ marginTop: '0.35rem' }}>
-                      <span class="field-label">Show this Reply QR or code to the Host:</span>
-                      {offlineAnswerQr && (
-                        <div class="qr-box">
-                          <img src={offlineAnswerQr} alt="Reply QR" width={156} height={156} />
-                        </div>
-                      )}
-                      <div class="row">
-                        <input class="input" value={offlineAnswerCode} readOnly style={{ flex: 1 }} />
-                        <button
-                          type="button"
-                          class="btn btn-sm"
-                          onClick={() => void navigator.clipboard?.writeText(offlineAnswerCode)}
-                        >
-                          Copy
-                        </button>
-                      </div>
                     </div>
                   )}
                 </div>

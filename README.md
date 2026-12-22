@@ -4,7 +4,7 @@
 
 # Twenty-Nine (29)
 
-**The classic 4-player South Asian card game — playable on Web and Android, online or offline.**
+**The classic 4-player South Asian card game — playable on Web and Android, online (even on 2G) or local Wi-Fi.**
 
 Free forever · No accounts · No ads · No tracking
 
@@ -12,7 +12,7 @@ Free forever · No accounts · No ads · No tracking
 
 [![Play in Browser](https://img.shields.io/badge/Play_in_Browser-Web_%26_PWA-f0c038?style=for-the-badge&logo=googlechrome&logoColor=111217)](https://mehad605.github.io/twenty-nine/)
 &nbsp;&nbsp;
-[![Download Android APK](https://img.shields.io/badge/Download_for_Android-APK_(1.2_MB)-1a1d28?style=for-the-badge&logo=android&logoColor=f0c038)](https://github.com/mehad605/twenty-nine/releases/latest)
+[![Download Android APK](https://img.shields.io/badge/Download_for_Android-APK_(1.8_MB)-1a1d28?style=for-the-badge&logo=android&logoColor=f0c038)](https://github.com/mehad605/twenty-nine/releases/latest)
 
 [![Latest Release](https://img.shields.io/github/v/release/mehad605/twenty-nine?style=flat-square&color=f0c038&labelColor=11131b)](https://github.com/mehad605/twenty-nine/releases/latest)
 &nbsp;
@@ -22,7 +22,7 @@ Free forever · No accounts · No ads · No tracking
 
 <br />
 
-<img src="docs/media/gameplay.gif" alt="Twenty-Nine (29) Gameplay Preview — 3D Riffle Shuffle, Bidding, and Trick Play" width="840" />
+<img src="docs/media/gameplay.gif" alt="Twenty-Nine (29) Gameplay Preview — Riffle Shuffle, Bidding, and Trick Play" width="840" />
 
 </div>
 
@@ -34,7 +34,7 @@ Free forever · No accounts · No ads · No tracking
   <tr>
     <td align="center" width="33%">
       <img src="docs/media/home.png" alt="Home Screen" />
-      <br /><sub><b>Home &amp; Quick Join</b></sub>
+      <br /><sub><b>Redesigned Home &amp; Quick Join</b></sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/media/bidding.png" alt="Live Auction Board" />
@@ -51,39 +51,83 @@ Free forever · No accounts · No ads · No tracking
 
 ## Highlights
 
-- **Web & Android Play Together:** Join the exact same table from any browser or Android phone.
-- **No Sign-Up Needed:** Open the app, pick a nickname and portrait, and play immediately as a guest.
-- **Smart Bots Fill Any Empty Seat:** Play solo or with 2–3 friends—card-counting bots fill the open seats and never peek at hidden cards.
-- **Works Completely Offline:** Practice vs. bots in Airplane Mode, or play with 4 friends on the same Wi-Fi / phone hotspot with mobile data **off**.
-- **Built-In Voice Chat:** Microphone starts **off by default**. Mute everyone or mute individual players right beside their profile picture, or disable voice for the whole table.
-- **Local Themes & 4-Color Suits:** Switch between **Royal Gold & Obsidian**, **Kantha Crimson**, and **Kantha Moss**, turn on colorblind-friendly **4-Color Suits**, or import your own theme.
-- **English & বাংলা:** Instant one-tap language switch.
+- **Web & Android Play Together:** Join the exact same online table from any browser or Android phone—even across continents and on **2G mobile networks**.
+- **No Sign-Up Needed:** Pick a name and custom profile picture (**photo, animated GIF, or camera capture**) and play immediately.
+- **Friends with Live Online Presence:** Add friends via a short 8-character Friend Code (`XXXX-XXXX`), QR scan, or `#addfriend=` link—see who is **Online** in real time and invite them in one tap.
+- **Integrated QR Scanner:** Scan room or friend QR codes with your live camera **or** pick a QR screenshot from your files on both Android and Web.
+- **Smart Bots & Seamless Rejoin:** Card-counting bots fill empty seats (and immediately cover any player who disconnects), while every human player's seat/team stays strictly reserved so they can rejoin mid-hand with the room code.
+- **Ready-Up & Automatic Host Handover:** All players ready up for the next hand (or Host taps **Deal Now**). If the host leaves or goes idle for 30s, host control transfers smoothly without losing the match score.
+- **2G-Optimized Voice Chat:** Mono 16 kHz / 12 kbps Opus voice—mic starts **off** by default, with live mic status & per-player mute controls on every seat.
+- **Shareable Custom Skins & Themes:** Includes **Royal Gold & Obsidian**, **Kantha Crimson**, **Kantha Moss**, and **Slayer Corps (Anime)**—plus a Custom Skin Studio to upload your own card backs, table backgrounds, and `K/Q/J/A` character art and share them via `T29SKIN-...` codes or `.json` files.
+- **Portrait & Landscape + English & বাংলা:** Dedicated isolated layouts for both orientations, immersive fullscreen on Android, and instant language switching in **Settings**.
 
 ---
 
 ## Playing With Friends
 
-### Online (Over the Internet)
-1. Tap **Create Online Table** and share the **Room Code**, **Link**, or **QR Code**.
-2. Friends join from the web app or Android APK, pick their seat and team, and review the table rules.
-3. Tap **Start Match** — if someone locks their phone or drops briefly, their seat stays reserved so they can rejoin mid-hand.
+### Online (Anywhere in the World)
+1. Tap **Host Table → Online Table (Anywhere)** to generate a collision-proof Room Code (e.g. `ROYAL-7K9M`), link, and QR code.
+2. Friends on **Android or Web** tap **Join Table**, enter the code or tap **Scan Room QR** (camera or picture), and pick their seat/team.
+3. Tap the **QR icon** in the top-right during a match anytime to view or copy the room code again.
 
-### Offline on Same Wi-Fi or Hotspot (No Internet)
-
-| Host | Guests | How to Connect |
-| :--- | :--- | :--- |
-| **Android APK** | **Android APK(s)** | Automatic discovery — open **Offline Wi-Fi / Hotspot → Scan Wi-Fi Rooms** |
-| **Android or Web** | **Laptop / Web / Android** | Tap **Host Offline (QR / Text Code)** and share the QR code or copy-paste the `T29-...` code |
-
-> **Tip:** To play offline in a browser, open the [Web App](https://mehad605.github.io/twenty-nine/) once while online so it caches itself (or tap **Install / Add to Home Screen**).
+### Local Wi-Fi / Hotspot (Android — No Internet Needed)
+1. Connect all Android phones to the same Wi-Fi or one phone's mobile hotspot.
+2. Host taps **Host Table → Local Wi-Fi Table (Same Room)**.
+3. Friends tap **Join Table → Scan Nearby Tables** and join in 1 tap.
 
 ---
 
-## Installing on Android
+## Frequently Asked Questions (FAQ)
 
-1. Tap **[Download for Android (APK)](https://github.com/mehad605/twenty-nine/releases/latest)** and download `twenty-nine-v1.0.0.apk`.
-2. Open the downloaded file to install.
-3. Because the APK is published directly on GitHub Releases (not Google Play), Android may prompt once to allow installing from your browser/files app. See [Android Installation & Verification Notes](docs/ANDROID_RELEASE.md) for details.
+<details>
+<summary><b>Can friends in different countries (e.g., Bangladesh, USA, Malaysia, Nepal) play together?</b></summary>
+<br />
+Yes! Online tables use global serverless relays (MQTT → Nostr → BitTorrent) and work worldwide—even across continents (~250 ms latency is completely unnoticeable in a turn-based card game) and on 2G networks.
+</details>
+
+<details>
+<summary><b>Why can't one of my friends connect on mobile data? How do we fix it?</b></summary>
+<br />
+Because Twenty-Nine is 100% free and serverless, it uses free public STUN servers by default. Roughly 80–85% of networks connect directly, but some strict carrier CGNAT mobile networks or office/university firewalls block direct P2P hole-punching.<br /><br />
+<b>How to fix it:</b>
+<ul>
+  <li>Have the blocked player switch to Wi-Fi (or a different carrier/hotspot), <b>or</b></li>
+  <li>Add a free/custom TURN relay (e.g. Metered.ca or Cloudflare Calls free tier) in <b>⚙ Settings → Network Relay (TURN)</b>.</li>
+</ul>
+</details>
+
+<details>
+<summary><b>Why is Local Wi-Fi (no internet) only available on Android and not the Web version?</b></summary>
+<br />
+Web browsers loaded over HTTPS are blocked by browser security rules from scanning local Wi-Fi networks (no UDP/mDNS) and from connecting to unencrypted local IPs. The Android APK uses a native Wi-Fi plugin for 1-tap offline play. To play Android ↔ Web together, simply use <b>Online Table</b>.
+</details>
+
+<details>
+<summary><b>Can two tables accidentally get the same Room Code?</b></summary>
+<br />
+No—online room codes use a collision-proof <code>WORD-XXXX</code> format with over <b>10.4 million</b> combinations (plus optional room locking), so simultaneous games won't collide.
+</details>
+
+<details>
+<summary><b>What happens if a player or the Host disconnects mid-game?</b></summary>
+<br />
+<ul>
+  <li><b>Any player disconnects:</b> A smart bot immediately takes over their turns so the game never stalls, while their exact seat and team stay reserved. They can rejoin anytime by entering the Room Code.</li>
+  <li><b>Host leaves or goes idle (30s):</b> Host control hands over to another connected player on the same Room Code so the match continues seamlessly with the same score.</li>
+</ul>
+</details>
+
+<details>
+<summary><b>Why did the game suddenly reshuffle right after dealing?</b></summary>
+<br />
+That's an authentic 29 auto-redeal rule! A prominent <b>Redeal</b> banner explains why—such as a 0-point initial 4-card hand, all 4 Jacks in one hand, the bidder having zero trump cards, or everyone passing. Hosts can toggle these house rules in the Lobby before starting.
+</details>
+
+<details>
+<summary><b>How do I backup my profile, avatar, and friends list?</b></summary>
+<br />
+Open <b>⚙ Settings → Backup &amp; Restore</b> to download a <code>twenty9-backup-YYYY-MM-DD.json</code> file, and pick that file anytime to restore on a new phone or browser.
+</details>
 
 ---
 
@@ -94,7 +138,6 @@ Free forever · No accounts · No ads · No tracking
 - **Revealing Trump:** Follow suit if able. When void in the led suit, you may ask to **Reveal Trump** (if you ask, you must play a trump if you hold one).
 - **Pair (`K + Q` of Trump):** After trump is revealed and your team wins a trick, declaring Pair shifts the target by **±4**.
 - **Double & Redouble:** Defenders may Double (`×2` match points); bidders may Redouble (`×4`). First team to **+6** wins (or **−6** loses).
-- **House Rules:** Direction, min bid, 7th-card trump, Single Hand, must-overtrump, redeals, turn timer, and voice are all configurable by the host before starting.
 
 ---
 
@@ -102,16 +145,15 @@ Free forever · No accounts · No ads · No tracking
 
 - **Zero ads, zero analytics, zero tracking, and no real-money betting.**
 - **Peer-to-Peer Notice:** Online tables connect devices directly over WebRTC, which can reveal your IP address to other players at your table.
-- **Local Identity Backup:** Export and import your profile & friends list anytime under **Profile & Friends**.
-- **Strict Mobile Networks:** If carrier NAT blocks direct P2P, switch to Wi-Fi/hotspot or enter an optional TURN server in **Profile & Friends**.
 
 ---
 
 <div align="center">
   <sub>
     <b>Developer Resources:</b>
+    <a href="docs/ARCHITECTURE.md">Architecture &amp; Tech Stack</a> ·
+    <a href="AGENTS.md">Contributor &amp; Agent Guidelines</a> ·
     <a href="docs/DEVELOPMENT.md">Developer Guide</a> ·
-    <a href="CONTRIBUTING.md">Contributing</a> ·
     <a href="docs/THEMES.md">Theme Guide</a> ·
     <a href="docs/ANDROID_RELEASE.md">Android Signing</a> ·
     <a href="CHANGELOG.md">Changelog</a> ·
