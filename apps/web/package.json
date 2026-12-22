@@ -1,0 +1,28 @@
+{
+  "name": "@twenty9/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/cli": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@twenty9/engine": "*",
+    "@twenty9/net": "*",
+    "@twenty9/protocol": "*",
+    "@twenty9/themes": "*",
+    "preact": "^10.27.2",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.2",
+    "@types/qrcode": "^1.5.5",
+    "vite": "^6.3.5",
+    "vite-plugin-pwa": "^1.0.0"
+  }
+}

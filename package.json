@@ -1,0 +1,22 @@
+{
+  "name": "twenty-nine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "soak": "vitest run packages/engine/test/soak.test.ts",
+    "typecheck": "tsc --noEmit",
+    "dev": "npm --workspace=apps/web run dev",
+    "build": "npm --workspace=apps/web run build"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

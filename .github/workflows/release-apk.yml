@@ -1,0 +1,79 @@
+name: Build & Release Signed Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install dependencies & build web bundle
+        run: |
+          npm ci
+          npm run build
+
+      - name: Sync Capacitor Android project
+        working-directory: apps/web
+        run: npx cap sync android
+
+      - name: Build release APK (signed if keystore secret is configured)
+        working-directory: apps/web/android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
+            ./gradlew assembleRelease \
+              -Pandroid.injected.signing.store.file="$PWD/release.keystore" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+            cp app/build/outputs/apk/release/app-release.apk ../../twenty-nine-release.apk
+          else
+            ./gradlew assembleRelease
+            cp app/build/outputs/apk/release/app-release-unsigned.apk ../../twenty-nine-release.apk
+          fi
+
+      - name: Report APK size & check 10 MB budget
+        run: |
+          APK_BYTES=$(stat -c%s apps/web/twenty-nine-release.apk)
+          APK_MB=$(awk "BEGIN {printf \"%.2f\", $APK_BYTES / 1048576}")
+          echo "APK_SIZE_MB=$APK_MB" >> $GITHUB_ENV
+          echo "Built APK size: ${APK_MB} MB (${APK_BYTES} bytes)"
+          if [ "$APK_BYTES" -gt 10485760 ]; then
+            echo "::warning::APK exceeded 10 MB target (${APK_MB} MB)"
+          fi
+
+      - name: Publish to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: apps/web/twenty-nine-release.apk
+          body: |
+            ## Twenty-Nine (29) Android APK
+            - **APK Size:** ${{ env.APK_SIZE_MB }} MB
+            - **Protocol Version:** 1.0.0
+            - See [CHANGELOG.md](CHANGELOG.md) for full release notes and [docs/ANDROID_RELEASE.md](docs/ANDROID_RELEASE.md) for Android installation & developer verification notes.

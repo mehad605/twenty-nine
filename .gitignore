@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.vite/
+*.local
+*.keystore
+*.jks
+*.apk
+local.properties
+**/android/build/
+**/android/app/build/
+**/android/.gradle/
+**/android/capacitor-cordova-android-plugins/build/
+.DS_Store
