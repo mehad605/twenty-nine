@@ -58,6 +58,8 @@ export class HostTableController {
   private checkpointSeq = 0;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
+  private hostIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  private readySeats = new Set<Seat>();
   private turnDeadlineMs: number | null = null;
   private unsubs: (() => void)[] = [];
 
@@ -77,29 +79,53 @@ export class HostTableController {
       ? { ...restoredCheckpoint.rules }
       : { ...DEFAULT_RULES, ...initialRules };
 
-    this.seats = [0, 1, 2, 3].map((idx) => {
-      const s = idx as Seat;
-      if (s === 0) {
+    if (restoredCheckpoint) {
+      // Preserve every player's original seat/team across host handover so rejoining players return to their exact seat
+      this.seats = restoredCheckpoint.seats.map((entry) => {
+        if (entry.playerId === hostIdentity.playerId) {
+          return {
+            ...entry,
+            nickname: hostIdentity.nickname || entry.nickname,
+            avatar: hostIdentity.avatar,
+            isBot: false,
+            isHost: true,
+            connected: true
+          };
+        }
+        if (entry.playerId !== null && !entry.isBot) {
+          return {
+            ...entry,
+            isHost: false,
+            connected: false
+          };
+        }
+        return { ...entry, isHost: false };
+      }) as [SeatAssignment, SeatAssignment, SeatAssignment, SeatAssignment];
+    } else {
+      this.seats = [0, 1, 2, 3].map((idx) => {
+        const s = idx as Seat;
+        if (s === 0) {
+          return {
+            seat: 0,
+            playerId: hostIdentity.playerId,
+            nickname: hostIdentity.nickname || 'Host',
+            avatar: hostIdentity.avatar,
+            isBot: false,
+            isHost: true,
+            connected: true
+          };
+        }
         return {
-          seat: 0,
-          playerId: hostIdentity.playerId,
-          nickname: hostIdentity.nickname || 'Host',
-          avatar: hostIdentity.avatar,
-          isBot: false,
-          isHost: true,
+          seat: s,
+          playerId: null,
+          nickname: BOT_NAMES[s]!,
+          avatar: BOT_AVATARS[s]!,
+          isBot: true,
+          isHost: false,
           connected: true
         };
-      }
-      return {
-        seat: s,
-        playerId: null,
-        nickname: BOT_NAMES[s]!,
-        avatar: BOT_AVATARS[s]!,
-        isBot: true,
-        isHost: false,
-        connected: true
-      };
-    }) as [SeatAssignment, SeatAssignment, SeatAssignment, SeatAssignment];
+      }) as [SeatAssignment, SeatAssignment, SeatAssignment, SeatAssignment];
+    }
 
     if (restoredCheckpoint) {
       const seed = (Date.now() ^ Math.floor(Math.random() * 1e9)) | 0;
@@ -127,7 +153,8 @@ export class HostTableController {
       rules: this.rules,
       seats: [...this.seats] as [SeatAssignment, SeatAssignment, SeatAssignment, SeatAssignment],
       inMatch: this.match !== null,
-      hostPlayerId: this.hostIdentity.playerId
+      hostPlayerId: this.hostIdentity.playerId,
+      readySeats: [...this.readySeats]
     };
   }
 
@@ -216,7 +243,15 @@ export class HostTableController {
 
   submitHostAction(action: GameAction): void {
     const seat = this.getHostSeat();
+    if (action.type === 'START_HAND') {
+      this.readySeats.clear();
+      this.clearHostIdleTimer();
+    }
     this.processAction(seat, action);
+  }
+
+  markHostReady(): void {
+    this.markSeatReady(this.getHostSeat());
   }
 
   sendEmote(emote: PresetEmoteId): void {
@@ -226,7 +261,18 @@ export class HostTableController {
   }
 
   destroy(): void {
+    // Immediately hand over host authority to the next connected human player when host leaves
+    const nextHost = this.seats.find((s) => !s.isBot && !s.isHost && s.connected && s.playerId);
+    if (nextHost && this.match) {
+      this.broadcastCheckpoint();
+      this.transport.broadcast({
+        type: 'HOST_HANDOVER',
+        nextHostPlayerId: nextHost.playerId,
+        reason: 'HOST_LEFT'
+      });
+    }
     this.clearTimers();
+    this.clearHostIdleTimer();
     for (const u of this.unsubs) u();
     this.unsubs = [];
     this.transport.destroy();
@@ -237,6 +283,48 @@ export class HostTableController {
     if (this.turnTimer) clearTimeout(this.turnTimer);
     this.botTimer = null;
     this.turnTimer = null;
+  }
+
+  private clearHostIdleTimer(): void {
+    if (this.hostIdleTimer) clearTimeout(this.hostIdleTimer);
+    this.hostIdleTimer = null;
+  }
+
+  private markSeatReady(seat: Seat): void {
+    if (!this.match || !this.match.hand || this.match.hand.phase !== 'HAND_OVER') return;
+    this.readySeats.add(seat);
+    this.emitLobby();
+
+    const connectedHumans = this.seats.filter((s) => !s.isBot && s.connected);
+    const allReady = connectedHumans.every((s) => this.readySeats.has(s.seat));
+    if (allReady) {
+      this.readySeats.clear();
+      this.clearHostIdleTimer();
+      this.processAction(this.getHostSeat(), { type: 'START_HAND' });
+      return;
+    }
+
+    // If all non-host connected humans are ready but host hasn't clicked Ready/Deal, start 30s handover timer
+    const hostSeat = this.getHostSeat();
+    const otherHumans = connectedHumans.filter((s) => s.seat !== hostSeat);
+    const allOthersReady = otherHumans.length > 0 && otherHumans.every((s) => this.readySeats.has(s.seat));
+    if (allOthersReady && !this.readySeats.has(hostSeat) && !this.hostIdleTimer) {
+      this.listener.onNotice('All other players are ready — deal within 30s or host passes to another player.');
+      this.hostIdleTimer = setTimeout(() => {
+        this.hostIdleTimer = null;
+        if (!this.match || this.match.hand?.phase !== 'HAND_OVER') return;
+        const nextHost = this.seats.find((s) => !s.isBot && !s.isHost && s.connected && this.readySeats.has(s.seat));
+        if (nextHost && nextHost.playerId) {
+          this.broadcastCheckpoint();
+          this.transport.broadcast({
+            type: 'HOST_HANDOVER',
+            nextHostPlayerId: nextHost.playerId,
+            reason: 'HOST_IDLE'
+          });
+          this.listener.onNotice(`Host idle for 30s — handed over to ${nextHost.nickname}.`);
+        }
+      }, 30_000);
+    }
   }
 
   private handlePeerMessage(peerId: string, msg: WireMessage): void {
@@ -265,6 +353,12 @@ export class HostTableController {
         if (seat === undefined) return;
         this.listener.onEmote(seat, msg.emote);
         this.transport.broadcast({ type: 'EMOTE', seat, emote: msg.emote });
+        break;
+      }
+      case 'READY_NEXT_HAND': {
+        const seat = this.peerToSeat.get(peerId);
+        if (seat === undefined) return;
+        this.markSeatReady(seat);
         break;
       }
       case 'PING':
@@ -426,10 +520,13 @@ export class HostTableController {
       this.seatToPeer.delete(seat);
     }
     const existing = this.seats[seat];
-    // Keep seat reserved during match so guest can rejoin after screen lock / reconnect
+    // Keep seat reserved during match so guest can ONLY rejoin their original seat/team, while bot plays immediately
     if (this.match !== null) {
       this.seats[seat] = { ...existing, connected: false };
-      this.listener.onNotice(`${existing.nickname} disconnected (seat reserved).`);
+      this.listener.onNotice(`${existing.nickname} disconnected — bot playing their seat until they rejoin.`);
+      this.emitLobby();
+      this.scheduleTurnAndBots();
+      return;
     } else {
       this.seats[seat] = {
         seat,
@@ -543,11 +640,9 @@ export class HostTableController {
         this.match.hand.completedTricks.length > 0;
       const justStartedHand =
         phase === 'BIDDING' && this.match.hand.bidHistory.length === 0;
-      const delay = seatInfo.isBot
-        ? (justFinishedTrick || justStartedHand) && this.botDelayMs > 50
-          ? 1900
-          : this.botDelayMs
-        : 4000;
+      const delay = (justFinishedTrick || justStartedHand) && this.botDelayMs > 50
+        ? 1900
+        : this.botDelayMs;
       this.botTimer = setTimeout(() => {
         if (!this.match || !this.match.hand) return;
         const view = redactStateForSeat(this.match, activeSeat);
@@ -610,10 +705,10 @@ export class GuestTableController {
       transport.onMessage((peerId, msg) => this.handleMessage(peerId, msg)),
       transport.onPeerLeave((peerId) => {
         if (peerId === this.hostPeerId) {
-          this.listener.onNotice('Host disconnected — waiting 30s for host to return...');
+          this.listener.onNotice('Host disconnected — waiting 8s before host handover...');
           this.hostLostTimer = setTimeout(() => {
             this.listener.onHostLost?.(this.lastCheckpoint);
-          }, 30000);
+          }, 8000);
         }
       })
     );
@@ -648,6 +743,11 @@ export class GuestTableController {
       seat: this.assignedSeat,
       emote
     });
+  }
+
+  sendReadyNextHand(): void {
+    if (!this.hostPeerId) return;
+    this.transport.sendToPeer(this.hostPeerId, { type: 'READY_NEXT_HAND' });
   }
 
   destroy(): void {
@@ -697,6 +797,18 @@ export class GuestTableController {
         break;
       case 'EMOTE':
         this.listener.onEmote(msg.seat, msg.emote);
+        break;
+      case 'HOST_HANDOVER':
+        if (this.hostLostTimer) {
+          clearTimeout(this.hostLostTimer);
+          this.hostLostTimer = null;
+        }
+        this.listener.onNotice(
+          msg.reason === 'HOST_IDLE'
+            ? 'Host was idle — transferring host control...'
+            : 'Host left — transferring host control...'
+        );
+        this.listener.onHostLost?.(this.lastCheckpoint);
         break;
       case 'KICKED':
         this.listener.onNotice(`Removed from table: ${msg.reason}`);

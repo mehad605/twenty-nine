@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import QRCode from 'qrcode';
 import type { GameAction, GameEvent, PlayerView, Seat, Suit, Trick } from '@twenty9/engine';
 import type { LobbySnapshot, PresetEmoteId } from '@twenty9/protocol';
 import type { ThemeManifest } from '@twenty9/themes';
@@ -18,6 +19,7 @@ import {
   IconLogOut,
   IconMic,
   IconMicOff,
+  IconQr,
   IconSmile,
   IconVolume,
   IconVolumeOff,
@@ -46,6 +48,7 @@ interface TableViewProps {
   onToggleMic: () => void;
   onToggleMasterMute: () => void;
   onTogglePeerMute: (peerId: string) => void;
+  onReadyNextHand: () => void;
   onTakeOverHost: () => void;
   onRematch: () => void;
   onLeave: () => void;
@@ -98,6 +101,7 @@ export function TableView({
   onToggleMic,
   onToggleMasterMute,
   onTogglePeerMute,
+  onReadyNextHand,
   onTakeOverHost,
   onRematch,
   onLeave
@@ -106,7 +110,16 @@ export function TableView({
   const hand = view.hand;
   const [showLastTrick, setShowLastTrick] = useState(false);
   const [showHandLog, setShowHandLog] = useState(false);
+  const [showRoomInfo, setShowRoomInfo] = useState(false);
+  const [roomQrUrl, setRoomQrUrl] = useState('');
+  const [copiedCode, setCopiedCode] = useState(false);
   const [showEmotes, setShowEmotes] = useState(false);
+
+  useEffect(() => {
+    if (!showRoomInfo || lobby.roomCode === 'BOT-TABLE') return;
+    const shareUrl = `${window.location.origin}${window.location.pathname}#join=${encodeURIComponent(lobby.roomCode)}`;
+    void QRCode.toDataURL(shareUrl, { width: 168, margin: 1 }).then(setRoomQrUrl).catch(() => {});
+  }, [showRoomInfo, lobby.roomCode]);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
 
   // Live animations & "who did what" state
@@ -567,6 +580,17 @@ export function TableView({
 
         {/* Top-right compact table utilities */}
         <div class="k-tools">
+          {lobby.roomCode !== 'BOT-TABLE' && (
+            <button
+              type="button"
+              class="k-tool-btn"
+              onClick={() => setShowRoomInfo(true)}
+              title="Room Code & QR"
+              aria-label="Room Code & QR"
+            >
+              <IconQr size={15} />
+            </button>
+          )}
           {hand.lastCompletedTrick && (
             <button
               type="button"
@@ -1038,13 +1062,33 @@ export function TableView({
                     ) : (
                       <span class="muted">{t.waitingHost}</span>
                     )
-                  ) : isHost ? (
-                    <button type="button" class="k-btn go" onClick={() => onAction({ type: 'START_HAND' })}>
-                      {t.nextHand}
-                    </button>
-                  ) : (
-                    <span class="muted">{t.waitingHost}</span>
-                  )}
+                  ) : (() => {
+                    const connectedHumans = lobby.seats.filter((s) => !s.isBot && s.connected);
+                    const readyList = lobby.readySeats ?? [];
+                    const iAmReady = readyList.includes(view.seat);
+                    const multiHuman = connectedHumans.length > 1;
+                    return (
+                      <>
+                        {multiHuman ? (
+                          <button
+                            type="button"
+                            class={`k-btn ${iAmReady ? '' : 'go'}`}
+                            disabled={iAmReady}
+                            onClick={onReadyNextHand}
+                          >
+                            {iAmReady
+                              ? `✓ Ready (${readyList.length}/${connectedHumans.length})`
+                              : `Ready (${readyList.length}/${connectedHumans.length})`}
+                          </button>
+                        ) : null}
+                        {isHost && (
+                          <button type="button" class="k-btn go" onClick={() => onAction({ type: 'START_HAND' })}>
+                            {multiHuman ? 'Deal Now' : t.nextHand}
+                          </button>
+                        )}
+                      </>
+                    );
+                  })()}
                   <button type="button" class="k-btn" onClick={onLeave}>
                     {t.leaveTable}
                   </button>
@@ -1053,6 +1097,51 @@ export function TableView({
             </div>
           );
         })()}
+
+      {/* In-Game Room Code & QR Modal (always accessible to Host & Guests) */}
+      {showRoomInfo && lobby.roomCode !== 'BOT-TABLE' && (
+        <div class="modal-backdrop" onClick={() => setShowRoomInfo(false)}>
+          <div class="modal-card" style={{ alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
+            <div class="modal-header" style={{ width: '100%' }}>
+              <h3 class="modal-title">Table Code &amp; QR</h3>
+              <button type="button" class="btn btn-sm btn-ghost" onClick={() => setShowRoomInfo(false)}>
+                <IconClose size={16} />
+              </button>
+            </div>
+            <div class="room-code-text tabular">{lobby.roomCode}</div>
+            {roomQrUrl && (
+              <div class="qr-box">
+                <img src={roomQrUrl} alt="Table QR Code" width={164} height={164} />
+              </div>
+            )}
+            <div class="lobby-action-grid cols-2" style={{ width: '100%' }}>
+              <button
+                type="button"
+                class="btn btn-sm btn-primary"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(lobby.roomCode);
+                  setCopiedCode(true);
+                  setTimeout(() => setCopiedCode(false), 1800);
+                }}
+              >
+                {copiedCode ? 'Copied!' : 'Copy Code'}
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                onClick={() => {
+                  const url = `${window.location.origin}${window.location.pathname}#join=${encodeURIComponent(lobby.roomCode)}`;
+                  void navigator.clipboard?.writeText(url);
+                  setCopiedCode(true);
+                  setTimeout(() => setCopiedCode(false), 1800);
+                }}
+              >
+                Copy Link
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

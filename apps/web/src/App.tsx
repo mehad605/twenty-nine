@@ -354,11 +354,14 @@ export function App() {
     return `${w}-${num}`;
   };
 
-  const createOnlineTable = async (restoredCheckpoint?: MatchCheckpoint | null) => {
+  const createOnlineTable = async (
+    restoredCheckpoint?: MatchCheckpoint | null,
+    roomCodeOverride?: string
+  ) => {
     cleanupSession();
     const p = ensureIdentity();
-    const code = generateFunTableName();
-    setCreatingTableMsg(`Creating ${code}...`);
+    const code = roomCodeOverride || generateFunTableName();
+    setCreatingTableMsg(restoredCheckpoint ? `Taking over ${code}...` : `Creating ${code}...`);
     try {
       const transport = await TrysteroTransport.connect(code, { turn: p.customTurn });
       trysteroRef.current = transport;
@@ -625,7 +628,11 @@ export function App() {
         onToggleMic={() => void voiceRef.current?.toggleMic()}
         onToggleMasterMute={() => voiceRef.current?.toggleMasterMute()}
         onTogglePeerMute={(peerId) => voiceRef.current?.togglePeerMute(peerId)}
-        onTakeOverHost={() => void createOnlineTable(hostLostCheckpoint)}
+        onReadyNextHand={() => {
+          if (isHost) hostCtrlRef.current?.markHostReady();
+          else guestCtrlRef.current?.sendReadyNextHand();
+        }}
+        onTakeOverHost={() => void createOnlineTable(hostLostCheckpoint, lobby.roomCode)}
         onRematch={() => hostCtrlRef.current?.rematch()}
         onLeave={cleanupSession}
       />

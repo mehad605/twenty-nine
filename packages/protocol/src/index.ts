@@ -31,6 +31,7 @@ export interface LobbySnapshot {
   readonly seats: readonly [SeatAssignment, SeatAssignment, SeatAssignment, SeatAssignment];
   readonly inMatch: boolean;
   readonly hostPlayerId: string;
+  readonly readySeats?: readonly Seat[];
 }
 
 export interface MatchCheckpoint {
@@ -108,6 +109,14 @@ export type WireMessage =
       readonly reason: string;
     }
   | {
+      readonly type: 'READY_NEXT_HAND';
+    }
+  | {
+      readonly type: 'HOST_HANDOVER';
+      readonly nextHostPlayerId: string | null;
+      readonly reason: 'HOST_LEFT' | 'HOST_IDLE';
+    }
+  | {
       readonly type: 'PING';
       readonly ts: number;
     }
@@ -128,6 +137,8 @@ const VALID_TYPES = new Set<WireMessage['type']>([
   'CHECKPOINT',
   'EMOTE',
   'KICKED',
+  'READY_NEXT_HAND',
+  'HOST_HANDOVER',
   'PING',
   'PONG'
 ]);
@@ -183,7 +194,7 @@ export function parseWireMessage(raw: unknown): WireMessage | null {
       if (typeof id.nickname !== 'string' || id.nickname.trim().length === 0 || id.nickname.length > 32) {
         return null;
       }
-      if (typeof id.avatar !== 'string' || id.avatar.length > 16) return null;
+      if (typeof id.avatar !== 'string' || id.avatar.length > 650_000) return null;
       if (obj.preferredSeat !== undefined && !isSeat(obj.preferredSeat)) return null;
       return obj as unknown as WireMessage;
     }
