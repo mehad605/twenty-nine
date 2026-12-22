@@ -58,11 +58,16 @@ jobs:
             cp app/build/outputs/apk/release/app-release-unsigned.apk ../twenty-nine-release.apk
           fi
 
-      - name: Report APK size & check 10 MB budget
+      - name: Report APK size & prepare versioned filename
         run: |
-          APK_BYTES=$(stat -c%s apps/web/twenty-nine-release.apk)
+          TAG="${GITHUB_REF_NAME:-dev}"
+          APK_NAME="twenty-nine-${TAG}.apk"
+          cp apps/web/twenty-nine-release.apk "apps/web/${APK_NAME}"
+          APK_BYTES=$(stat -c%s "apps/web/${APK_NAME}")
           APK_MB=$(awk "BEGIN {printf \"%.2f\", $APK_BYTES / 1048576}")
+          echo "APK_NAME=$APK_NAME" >> $GITHUB_ENV
           echo "APK_SIZE_MB=$APK_MB" >> $GITHUB_ENV
+          echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
           echo "Built APK size: ${APK_MB} MB (${APK_BYTES} bytes)"
           if [ "$APK_BYTES" -gt 10485760 ]; then
             echo "::warning::APK exceeded 10 MB target (${APK_MB} MB)"
@@ -72,9 +77,19 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: apps/web/twenty-nine-release.apk
+          name: "Twenty-Nine (29) ${{ env.RELEASE_TAG }} — Web PWA & Android APK"
+          files: apps/web/${{ env.APK_NAME }}
           body: |
-            ## Twenty-Nine (29) Android APK
-            - **APK Size:** ${{ env.APK_SIZE_MB }} MB
-            - **Protocol Version:** 1.0.0
-            - See [CHANGELOG.md](CHANGELOG.md) for full release notes and [docs/ANDROID_RELEASE.md](docs/ANDROID_RELEASE.md) for Android installation & developer verification notes.
+            ## Play Now
+            - **Web & Installable PWA:** https://mehad605.github.io/twenty-nine/
+            - **Android APK:** Download `${{ env.APK_NAME }}` below (**${{ env.APK_SIZE_MB }} MB**, release-signed)
+
+            ---
+
+            See [CHANGELOG.md](https://github.com/mehad605/twenty-nine/blob/main/CHANGELOG.md) for the full list of features, improvements, and fixes in `${{ env.RELEASE_TAG }}`.
+
+            ### Android APK Info
+            - **File:** `${{ env.APK_NAME }}`
+            - **Size:** `${{ env.APK_SIZE_MB }} MB` (target: `< 10 MB`)
+            - **Package ID:** `io.github.mehad605.twenty9`
+            - **Protocol Version:** `1.0.0`

@@ -1039,18 +1039,42 @@ export function App() {
                     <IconWifi size={17} />
                     <strong>Local Wi-Fi (Same Room)</strong>
                   </div>
-                  <span class="muted">Scan the host's QR code on the same Wi-Fi to connect.</span>
+                  <span class="muted">
+                    Browsers can't auto-scan Wi-Fi—scan the host's QR or enter their T29-... code below.
+                  </span>
                   <button type="button" class="btn btn-primary btn-sm" onClick={() => setQrScanTarget('offline-offer')}>
                     Scan Host QR
                   </button>
+                  <div class="row">
+                    <input
+                      class="input"
+                      style={{ flex: 1 }}
+                      placeholder="Enter host's T29-... code"
+                      value={offlineOfferInput}
+                      onInput={(e) => setOfflineOfferInput((e.target as HTMLInputElement).value)}
+                    />
+                    <button type="button" class="btn btn-sm" onClick={() => void handleJoinOfflineQrOffer()}>
+                      Connect
+                    </button>
+                  </div>
                   {offlineAnswerCode && (
                     <div class="col" style={{ marginTop: '0.35rem' }}>
-                      <span class="field-label">Show this Reply QR to the Host:</span>
+                      <span class="field-label">Show this Reply QR or code to the Host:</span>
                       {offlineAnswerQr && (
                         <div class="qr-box">
                           <img src={offlineAnswerQr} alt="Reply QR" width={156} height={156} />
                         </div>
                       )}
+                      <div class="row">
+                        <input class="input" value={offlineAnswerCode} readOnly style={{ flex: 1 }} />
+                        <button
+                          type="button"
+                          class="btn btn-sm"
+                          onClick={() => void navigator.clipboard?.writeText(offlineAnswerCode)}
+                        >
+                          Copy
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
