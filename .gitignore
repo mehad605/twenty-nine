@@ -12,3 +12,6 @@ local.properties
 **/android/.gradle/
 **/android/capacitor-cordova-android-plugins/build/
 .DS_Store
+
+.env
+apps/web/.env

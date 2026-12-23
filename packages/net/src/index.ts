@@ -5,3 +5,4 @@ export * from './trysteroTransport.js';
 export * from './offlineQrTransport.js';
 export * from './lanTransport.js';
 export * from './voice.js';
+export * from './cloud.js';

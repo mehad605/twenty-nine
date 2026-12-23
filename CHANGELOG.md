@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.0] - 2026-12-23
+
+### Added
+- **Synced Cloud Accounts (Email & Google Sign-In):** Create or sign into an account inside **My Profile** to sync your nickname, avatar, themes, friends list, and active games across Web and Android in real time via Supabase.
+- **Cross-Device Active Game Sync (Phone ↔ Web):** Playing a Bot match on one device and opening another seamlessly restores your exact hand, cards, trick, and score and mirrors moves live; active Online rooms automatically rejoin your locked seat on the other device.
+- **Dedicated Invite Friends Card in Online Lobby:** View online friends with live avatars and status (`Online`, `In Lobby`, `In Game`, `Offline`) right inside the Create Online Room screen with one-tap **Invite → Invited ✓** and a **+ Find Friends** shortcut.
+- **Global Accept / Decline Invite Popup:** Incoming room invitations appear on any screen (Home, Lobby, or in-game) with the sender's avatar, live name, and **Accept & Join** / **Decline** actions.
+
+### Improved & Fixed
+- **Live Friend Lookup & Automatic Profile Reflection:** Adding friends by QR or `XXXX-XXXX` code resolves their real live profile, and nickname/avatar updates reflect automatically in both Cloud mode and Guest P2P mode.
+- **Fixed Guest P2P Presence & Topic Collision:** Fixed truncated friend topic IDs in `trysteroTransport.ts`, added self-code listening, and added live `hello` profile broadcasts so guest players also see accurate online status and real friend names.
+
 ## [1.2.3] - 2026-12-23
 
 ### Improved & Fixed

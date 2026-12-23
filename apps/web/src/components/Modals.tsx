@@ -12,7 +12,9 @@ import {
   createFriendCode,
   exportProfileJson,
   importProfileJson,
-  parseFriendCode,
+  type CloudUser,
+  type PresenceStatus,
+  type SavedFriend,
   type StoredProfile
 } from '@twenty9/net';
 import { STRINGS, type Lang } from '../i18n.js';
@@ -321,6 +323,13 @@ export function ThemesModal({
 interface ProfileModalProps {
   lang: Lang;
   profile: StoredProfile;
+  cloudUser?: CloudUser | null;
+  cloudConfigured?: boolean;
+  cloudFriendCode?: string | null;
+  onSignInGoogle?: () => Promise<{ ok: true } | { ok: false; error: string }>;
+  onSignInEmail?: (email: string, password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  onSignUpEmail?: (email: string, password: string, nickname: string) => Promise<{ ok: true; needsEmailConfirm: boolean } | { ok: false; error: string }>;
+  onSignOut?: () => Promise<void>;
   onUpdateProfile: (next: StoredProfile) => void;
   onClose: () => void;
 }
@@ -328,24 +337,64 @@ interface ProfileModalProps {
 export function ProfileModal({
   lang,
   profile,
+  cloudUser = null,
+  cloudConfigured = false,
+  cloudFriendCode = null,
+  onSignInGoogle,
+  onSignInEmail,
+  onSignUpEmail,
+  onSignOut,
   onUpdateProfile,
   onClose
 }: ProfileModalProps) {
   const t = STRINGS[lang];
   const [showAvatarSheet, setShowAvatarSheet] = useState(false);
-  const [showMyQr, setShowMyQr] = useState(true);
+  const [showMyQr] = useState(true);
   const [myQrUrl, setMyQrUrl] = useState('');
   const [msg, setMsg] = useState('');
+  const [authTab, setAuthTab] = useState<'signin' | 'signup'>('signin');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
 
   const filePickerRef = useRef<HTMLInputElement | null>(null);
   const cameraPickerRef = useRef<HTMLInputElement | null>(null);
-  const myFriendCode = createFriendCode(profile);
+  const myFriendCode = cloudFriendCode || createFriendCode(profile);
 
   useEffect(() => {
     if (showMyQr) {
       void QRCode.toDataURL(myFriendCode, { width: 164, margin: 1 }).then(setMyQrUrl).catch(() => {});
     }
   }, [showMyQr, myFriendCode]);
+
+  const handleEmailAuth = async (e: Event) => {
+    e.preventDefault();
+    if (!emailInput.trim() || passwordInput.length < 6) {
+      setMsg('Enter a valid email and a password of at least 6 characters.');
+      return;
+    }
+    setAuthBusy(true);
+    setMsg('');
+    try {
+      if (authTab === 'signin' && onSignInEmail) {
+        const res = await onSignInEmail(emailInput, passwordInput);
+        setMsg(res.ok ? 'Signed in! Syncing your profile & game state...' : res.error);
+      } else if (authTab === 'signup' && onSignUpEmail) {
+        const res = await onSignUpEmail(emailInput, passwordInput, profile.identity.nickname || 'Player');
+        if (!res.ok) {
+          setMsg(res.error);
+        } else {
+          setMsg(
+            res.needsEmailConfirm
+              ? 'Account created! Check your inbox to confirm your email, then sign in.'
+              : 'Account created & synced across devices!'
+          );
+        }
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
 
   const handleAvatarFile = async (e: Event) => {
     const input = e.target as HTMLInputElement;
@@ -439,7 +488,7 @@ export function ProfileModal({
             <span class="field-label">{t.nickname}</span>
             <input
               class="input"
-              maxLength={24}
+              maxLength={18}
               placeholder={t.nicknamePlaceholder}
               value={profile.identity.nickname}
               onInput={(e) =>
@@ -450,6 +499,116 @@ export function ProfileModal({
               }
             />
           </div>
+        </div>
+
+        {/* Account & Cross-Device Sync */}
+        <div class="account-sync-card col" style={{ gap: '0.6rem' }}>
+          <div class="row-between">
+            <span class="field-label">Account &amp; Device Sync</span>
+            {cloudUser ? (
+              <span class="sync-badge online">
+                <span class="online-dot online" /> Synced
+              </span>
+            ) : (
+              <span class="sync-badge">Guest</span>
+            )}
+          </div>
+
+          {cloudUser ? (
+            <div class="row-between" style={{ gap: '0.5rem' }}>
+              <div class="col" style={{ gap: '0.1rem', minWidth: 0 }}>
+                <strong style={{ fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {cloudUser.email || 'Signed-in Account'}
+                </strong>
+                <span class="muted" style={{ fontSize: '0.74rem' }}>
+                  Profile, friends &amp; active games stay synced across Web and Android.
+                </span>
+              </div>
+              <button
+                type="button"
+                class="btn btn-sm"
+                style={{ flexShrink: 0 }}
+                onClick={() => {
+                  void onSignOut?.().then(() => setMsg('Signed out. Switched to local guest mode.'));
+                }}
+              >
+                Sign Out
+              </button>
+            </div>
+          ) : cloudConfigured ? (
+            <div class="col" style={{ gap: '0.55rem' }}>
+              <button
+                type="button"
+                class="btn btn-google"
+                disabled={authBusy}
+                onClick={async () => {
+                  if (!onSignInGoogle) return;
+                  setAuthBusy(true);
+                  const res = await onSignInGoogle();
+                  if (!res.ok) {
+                    setMsg(res.error);
+                    setAuthBusy(false);
+                  }
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.25-.96 2.3-2.04 3.01l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.47 0-.71-.06-1.4-.19-2.06H12z" />
+                  <path fill="#34A853" d="M12 22c2.75 0 5.06-.91 6.75-2.47l-3.3-2.56c-.91.61-2.08.98-3.45.98-2.65 0-4.9-1.79-5.7-4.2H2.89v2.64C4.57 19.72 8.01 22 12 22z" />
+                  <path fill="#FBBC05" d="M6.3 13.75A6.01 6.01 0 0 1 5.98 12c0-.61.11-1.2.32-1.75V7.61H2.89A9.99 9.99 0 0 0 2 12c0 1.61.39 3.13 1.07 4.39l3.23-2.64z" />
+                  <path fill="#4285F4" d="M12 6.05c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.05 3.01 14.74 2 12 2 8.01 2 4.57 4.28 2.89 7.61l3.41 2.64c.8-2.41 3.05-4.2 5.7-4.2z" />
+                </svg>
+                Continue with Google
+              </button>
+
+              <div class="auth-divider"><span>or with email</span></div>
+
+              <div class="seg-pills" style={{ width: '100%', justifyContent: 'center' }}>
+                <button
+                  type="button"
+                  class={`seg-pill ${authTab === 'signin' ? 'active' : ''}`}
+                  style={{ flex: 1 }}
+                  onClick={() => setAuthTab('signin')}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  class={`seg-pill ${authTab === 'signup' ? 'active' : ''}`}
+                  style={{ flex: 1 }}
+                  onClick={() => setAuthTab('signup')}
+                >
+                  Create Account
+                </button>
+              </div>
+
+              <form class="col" style={{ gap: '0.45rem' }} onSubmit={handleEmailAuth}>
+                <input
+                  type="email"
+                  class="input"
+                  placeholder="Email address"
+                  value={emailInput}
+                  onInput={(e) => setEmailInput((e.target as HTMLInputElement).value)}
+                  required
+                />
+                <input
+                  type="password"
+                  class="input"
+                  placeholder="Password (min 6 characters)"
+                  value={passwordInput}
+                  onInput={(e) => setPasswordInput((e.target as HTMLInputElement).value)}
+                  required
+                  minLength={6}
+                />
+                <button type="submit" class="btn btn-primary btn-sm" disabled={authBusy}>
+                  {authBusy ? 'Please wait...' : authTab === 'signin' ? 'Sign In & Sync' : 'Create Synced Account'}
+                </button>
+              </form>
+            </div>
+          ) : (
+            <span class="muted" style={{ fontSize: '0.76rem', lineHeight: 1.45 }}>
+              Playing in local guest mode. Add your Supabase URL &amp; anon key in <code>.env</code> to enable Google/Email login and cross-device sync.
+            </span>
+          )}
         </div>
 
         {/* Clean Stacked Friend QR -> Same-width Code -> Copy & Share Link */}
@@ -669,41 +828,74 @@ export function SettingsModal({
   );
 }
 
+export interface FriendStatusView {
+  readonly online: boolean;
+  readonly status?: PresenceStatus;
+  readonly roomCode?: string;
+}
+
 interface FriendsModalProps {
   profile: StoredProfile;
-  onlineFriends?: Record<string, boolean>;
-  onUpdateProfile: (next: StoredProfile) => void;
-  onInviteFriend: (friendPairSecret: string) => void;
+  friendPresence?: Record<string, FriendStatusView>;
+  inRoom?: boolean;
+  onAddFriend: (code: string) => Promise<{ ok: true; friend: SavedFriend } | { ok: false; error: string }>;
+  onRemoveFriend: (friend: SavedFriend) => void;
+  onInviteFriend: (friend: SavedFriend) => void;
   onClose: () => void;
+}
+
+function presenceLabel(info?: FriendStatusView): { text: string; dotClass: string } {
+  if (!info || !info.online) return { text: 'Offline', dotClass: 'offline' };
+  if (info.status === 'in_game') return { text: 'In Game', dotClass: 'busy' };
+  if (info.status === 'in_lobby') return { text: 'In Lobby', dotClass: 'busy' };
+  return { text: 'Online · Ready to play', dotClass: 'online' };
 }
 
 export function FriendsModal({
   profile,
-  onlineFriends = {},
-  onUpdateProfile,
+  friendPresence = {},
+  inRoom = false,
+  onAddFriend,
+  onRemoveFriend,
   onInviteFriend,
   onClose
 }: FriendsModalProps) {
   const [friendCodeInput, setFriendCodeInput] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [invitedIds, setInvitedIds] = useState<Record<string, boolean>>({});
   const [msg, setMsg] = useState('');
   const [scanningFriendQr, setScanningFriendQr] = useState(false);
 
-  const onlineList = profile.friends.filter((f) => Boolean(onlineFriends[f.pairSecret]));
-  const offlineList = profile.friends.filter((f) => !onlineFriends[f.pairSecret]);
+  const getStatus = (f: SavedFriend): FriendStatusView | undefined =>
+    friendPresence[f.playerId] ?? friendPresence[f.pairSecret];
 
-  const addFriendFromCode = (code: string) => {
-    const parsed = parseFriendCode(code);
-    if (!parsed) {
-      setMsg('Invalid friend code.');
-      return;
+  const onlineList = profile.friends.filter((f) => Boolean(getStatus(f)?.online));
+  const offlineList = profile.friends.filter((f) => !getStatus(f)?.online);
+
+  const handleAdd = async (code: string) => {
+    if (!code.trim() || adding) return;
+    setAdding(true);
+    setMsg('');
+    try {
+      const res = await onAddFriend(code);
+      if (!res.ok) {
+        setMsg(res.error);
+      } else {
+        setFriendCodeInput('');
+        setMsg(`Added ${res.friend.nickname} to your friends!`);
+      }
+    } finally {
+      setAdding(false);
     }
-    if (profile.friends.some((f) => f.playerId === parsed.playerId)) {
-      setMsg('Friend already in your list.');
-      return;
-    }
-    onUpdateProfile({ ...profile, friends: [...profile.friends, parsed] });
-    setFriendCodeInput('');
-    setMsg(`Added ${parsed.nickname} to your friends!`);
+  };
+
+  const triggerInvite = (f: SavedFriend) => {
+    onInviteFriend(f);
+    setInvitedIds((prev) => ({ ...prev, [f.playerId]: true }));
+    setMsg(inRoom ? `Invited ${f.nickname} to your table!` : `Creating table & inviting ${f.nickname}...`);
+    setTimeout(() => {
+      setInvitedIds((prev) => ({ ...prev, [f.playerId]: false }));
+    }, 4000);
   };
 
   return (
@@ -721,17 +913,25 @@ export function FriendsModal({
 
         {/* Clean Add Friend Box: Code Input + 1 Scan QR Button */}
         <div class="social-add-box col" style={{ gap: '0.55rem' }}>
-          <span class="field-label">Add a Friend (get their code from their Profile)</span>
+          <span class="field-label">Find Friend by Code or QR (from their Profile)</span>
           <div class="row">
             <input
               class="input"
               style={{ flex: 1 }}
-              placeholder="Enter friend's code"
+              placeholder="e.g. ABCD-EFGH"
               value={friendCodeInput}
               onInput={(e) => setFriendCodeInput((e.target as HTMLInputElement).value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleAdd(friendCodeInput);
+              }}
             />
-            <button type="button" class="btn btn-primary btn-sm" onClick={() => addFriendFromCode(friendCodeInput)}>
-              Add
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              disabled={adding}
+              onClick={() => void handleAdd(friendCodeInput)}
+            >
+              {adding ? '...' : 'Add'}
             </button>
           </div>
           <button type="button" class="btn btn-sm" style={{ width: '100%' }} onClick={() => setScanningFriendQr(true)}>
@@ -742,52 +942,49 @@ export function FriendsModal({
         {profile.friends.length === 0 ? (
           <div class="social-empty">
             <strong>No friends added yet</strong>
-            <span class="muted">Scan a friend's QR or paste their code to see when they're online and invite them to play!</span>
+            <span class="muted">Scan a friend's QR or enter their code to see when they're online and invite them to your table.</span>
           </div>
         ) : (
           <div class="col" style={{ gap: '0.65rem' }}>
             {onlineList.length > 0 && (
               <div class="col" style={{ gap: '0.4rem' }}>
                 <span class="social-section-label">ONLINE NOW — {onlineList.length}</span>
-                {onlineList.map((f) => (
-                  <div class="friend-card online" key={f.playerId}>
-                    <div class="row" style={{ gap: '0.6rem', minWidth: 0 }}>
-                      <div class="friend-avatar-wrap">
-                        <PortraitAvatar avatarKey={f.avatar} seedIndex={1} size={40} />
-                        <span class="online-dot online friend-status-pin" />
+                {onlineList.map((f) => {
+                  const st = presenceLabel(getStatus(f));
+                  const isInvited = Boolean(invitedIds[f.playerId]);
+                  return (
+                    <div class="friend-card online" key={f.playerId}>
+                      <div class="row" style={{ gap: '0.6rem', minWidth: 0 }}>
+                        <div class="friend-avatar-wrap">
+                          <PortraitAvatar avatarKey={f.avatar} seedIndex={1} size={40} />
+                          <span class={`online-dot ${st.dotClass} friend-status-pin`} />
+                        </div>
+                        <div class="col" style={{ gap: '0.1rem', minWidth: 0 }}>
+                          <strong class="friend-name">{f.nickname}</strong>
+                          <span class="friend-sub online-text">{st.text}</span>
+                        </div>
                       </div>
-                      <div class="col" style={{ gap: '0.1rem', minWidth: 0 }}>
-                        <strong class="friend-name">{f.nickname}</strong>
-                        <span class="friend-sub online-text">Online · Ready to play</span>
+                      <div class="row" style={{ gap: '0.35rem', flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          class={`btn btn-sm ${isInvited ? '' : 'btn-primary'}`}
+                          disabled={isInvited}
+                          onClick={() => triggerInvite(f)}
+                        >
+                          {isInvited ? 'Invited ✓' : inRoom ? 'Invite' : 'Play'}
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-ghost btn-sm"
+                          title="Remove friend"
+                          onClick={() => onRemoveFriend(f)}
+                        >
+                          ✕
+                        </button>
                       </div>
                     </div>
-                    <div class="row" style={{ gap: '0.35rem', flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        class="btn btn-primary btn-sm"
-                        onClick={() => {
-                          onInviteFriend(f.pairSecret);
-                          setMsg(`Invited ${f.nickname}!`);
-                        }}
-                      >
-                        Invite
-                      </button>
-                      <button
-                        type="button"
-                        class="btn btn-ghost btn-sm"
-                        title="Remove friend"
-                        onClick={() =>
-                          onUpdateProfile({
-                            ...profile,
-                            friends: profile.friends.filter((x) => x.playerId !== f.playerId)
-                          })
-                        }
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -809,24 +1006,9 @@ export function FriendsModal({
                     <div class="row" style={{ gap: '0.35rem', flexShrink: 0 }}>
                       <button
                         type="button"
-                        class="btn btn-sm"
-                        onClick={() => {
-                          onInviteFriend(f.pairSecret);
-                          setMsg(`Sent invite to ${f.nickname}.`);
-                        }}
-                      >
-                        Invite
-                      </button>
-                      <button
-                        type="button"
                         class="btn btn-ghost btn-sm"
                         title="Remove friend"
-                        onClick={() =>
-                          onUpdateProfile({
-                            ...profile,
-                            friends: profile.friends.filter((x) => x.playerId !== f.playerId)
-                          })
-                        }
+                        onClick={() => onRemoveFriend(f)}
                       >
                         ✕
                       </button>
@@ -845,7 +1027,7 @@ export function FriendsModal({
             title="Scan Friend QR"
             onScan={(decoded) => {
               setScanningFriendQr(false);
-              addFriendFromCode(decoded);
+              void handleAdd(decoded);
             }}
             onClose={() => setScanningFriendQr(false)}
           />

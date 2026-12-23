@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "@twenty9/engine": "*",
     "@twenty9/protocol": "*",
     "trystero": "^0.21.0"

@@ -1197,7 +1197,112 @@ button, input, select, textarea {
   flex: none;
 }
 .online-dot.online { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+.online-dot.busy { background: #f0c038; box-shadow: 0 0 6px rgba(240, 192, 56, 0.55); }
 .online-dot.offline { background: rgba(255, 255, 255, 0.28); }
+
+/* Account & Cross-Device Sync Card */
+.account-sync-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--t-border);
+  border-radius: 14px;
+  padding: 0.85rem;
+}
+.sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.15rem 0.55rem;
+  border-radius: 99px;
+  border: 1px solid var(--t-border);
+  color: var(--t-muted);
+}
+.sync-badge.online {
+  border-color: rgba(74, 222, 128, 0.45);
+  background: rgba(74, 222, 128, 0.1);
+  color: #4ade80;
+}
+.btn-google {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  width: 100%;
+  background: #ffffff;
+  color: #14171f;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-weight: 600;
+}
+.btn-google:hover { background: #f3f4f6; }
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.72rem;
+  color: var(--t-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--t-border);
+}
+
+/* Lobby Invite Friends List */
+.lobby-invite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.lobby-invite-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.48rem 0.65rem;
+  border-radius: 12px;
+  border: 1px solid var(--t-border);
+  background: rgba(255, 255, 255, 0.02);
+}
+.lobby-invite-row.online {
+  border-color: rgba(74, 222, 128, 0.28);
+  background: rgba(74, 222, 128, 0.04);
+}
+.lobby-invite-empty {
+  padding: 0.45rem 0.2rem;
+  font-size: 0.8rem;
+}
+
+/* Floating Incoming Room Invite Card */
+.invite-toast {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 400px);
+  z-index: 60;
+  background: rgba(16, 18, 26, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(240, 192, 56, 0.45);
+  border-radius: 16px;
+  padding: 0.85rem 1rem;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  animation: inviteDrop 0.26s cubic-bezier(0.18, 0.9, 0.25, 1) both;
+}
+@keyframes inviteDrop {
+  from { opacity: 0; transform: translate(-50%, -14px) scale(0.98); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
 .qr-scanner-viewport {
   position: relative;
   border-radius: 12px;

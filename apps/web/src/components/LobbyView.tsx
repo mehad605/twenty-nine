@@ -5,7 +5,8 @@ import type { LobbySnapshot } from '@twenty9/protocol';
 import { OfflineQrTransport, type SavedFriend } from '@twenty9/net';
 import { STRINGS, type Lang } from '../i18n.js';
 import { PortraitAvatar } from './Avatars.js';
-import { IconCopy, IconLock, IconLogOut, IconUnlock } from './Icons.js';
+import { IconCopy, IconLock, IconLogOut, IconUnlock, IconUsers } from './Icons.js';
+import type { FriendStatusView } from './Modals.js';
 import { QrScannerModal } from './QrScannerModal.js';
 
 interface LobbyViewProps {
@@ -14,8 +15,9 @@ interface LobbyViewProps {
   isHost: boolean;
   mySeat: Seat;
   friends?: readonly SavedFriend[];
-  onlineFriends?: Record<string, boolean>;
-  onInviteFriend?: (pairSecret: string) => void;
+  friendPresence?: Record<string, FriendStatusView>;
+  onInviteFriend?: (friend: SavedFriend) => void;
+  onOpenFriends?: () => void;
   offlineQrTransport?: OfflineQrTransport | null;
   onUpdateRules: (partial: Partial<GameRules>) => void;
   onToggleLock: () => void;
@@ -31,8 +33,9 @@ export function LobbyView({
   isHost,
   mySeat,
   friends = [],
-  onlineFriends = {},
+  friendPresence = {},
   onInviteFriend,
+  onOpenFriends,
   offlineQrTransport,
   onUpdateRules,
   onToggleLock,
@@ -44,6 +47,7 @@ export function LobbyView({
   const t = STRINGS[lang];
   const [qrUrl, setQrUrl] = useState<string>('');
   const [copiedMsg, setCopiedMsg] = useState<string>('');
+  const [invitedIds, setInvitedIds] = useState<Record<string, boolean>>({});
   const [scanningAnswerQr, setScanningAnswerQr] = useState(false);
   const [tableTitle, setTableTitle] = useState<string>(lobby.roomCode);
   const [editingTitle, setEditingTitle] = useState<boolean>(false);
@@ -186,33 +190,79 @@ export function LobbyView({
             )}
           </div>
           {copiedMsg && <span class="hud-pill accent">{copiedMsg}</span>}
-          {friends.length > 0 && onInviteFriend && (
-            <div class="col" style={{ marginTop: '0.35rem' }}>
-              <span class="field-label">Invite Friends</span>
-              <div class="row">
-                {friends.map((f) => {
-                  const isOnline = Boolean(onlineFriends[f.pairSecret]);
+        </div>
+      )}
+
+      {/* Dedicated Invite Friends Card right inside the Online Room Lobby */}
+      {lobby.roomCode !== 'BOT-TABLE' && lobby.roomCode !== 'OFFLINE-LAN' && onInviteFriend && (() => {
+        const getStatus = (f: SavedFriend) => friendPresence[f.playerId] ?? friendPresence[f.pairSecret];
+        const sortedFriends = [...friends].sort((a, b) => {
+          const ao = getStatus(a)?.online ? 1 : 0;
+          const bo = getStatus(b)?.online ? 1 : 0;
+          return bo - ao;
+        });
+        const onlineCount = sortedFriends.filter((f) => getStatus(f)?.online).length;
+        return (
+          <div class="panel col" style={{ gap: '0.6rem' }}>
+            <div class="row-between">
+              <div class="row" style={{ gap: '0.45rem' }}>
+                <IconUsers size={15} />
+                <strong>Invite Friends</strong>
+                <span class="hud-pill accent">{onlineCount} Online</span>
+              </div>
+              {onOpenFriends && (
+                <button type="button" class="btn btn-sm btn-ghost" onClick={onOpenFriends}>
+                  + Find Friends
+                </button>
+              )}
+            </div>
+
+            {sortedFriends.length === 0 ? (
+              <div class="lobby-invite-empty">
+                <span class="muted">Add friends by QR or code to see who's online and invite them in one tap.</span>
+              </div>
+            ) : (
+              <div class="lobby-invite-list">
+                {sortedFriends.map((f) => {
+                  const info = getStatus(f);
+                  const isOnline = Boolean(info?.online);
+                  const isInvited = Boolean(invitedIds[f.playerId]);
+                  const dotCls = !isOnline ? 'offline' : info?.status === 'in_game' || info?.status === 'in_lobby' ? 'busy' : 'online';
+                  const subText = !isOnline ? 'Offline' : info?.status === 'in_game' ? 'In Game' : info?.status === 'in_lobby' ? 'In Lobby' : 'Online';
                   return (
-                    <button
-                      key={f.playerId}
-                      type="button"
-                      class={`btn btn-sm ${isOnline ? 'btn-primary' : ''}`}
-                      onClick={() => {
-                        onInviteFriend(f.pairSecret);
-                        setCopiedMsg(`Invited ${f.nickname}`);
-                        setTimeout(() => setCopiedMsg(''), 1800);
-                      }}
-                    >
-                      <span class={`online-dot ${isOnline ? 'online' : 'offline'}`} />
-                      {f.nickname}
-                    </button>
+                    <div key={f.playerId} class={`lobby-invite-row ${isOnline ? 'online' : ''}`}>
+                      <div class="row" style={{ gap: '0.55rem', minWidth: 0 }}>
+                        <div class="friend-avatar-wrap">
+                          <PortraitAvatar avatarKey={f.avatar} seedIndex={1} size={34} />
+                          <span class={`online-dot ${dotCls} friend-status-pin`} />
+                        </div>
+                        <div class="col" style={{ gap: '0.05rem', minWidth: 0 }}>
+                          <strong class="friend-name" style={{ fontSize: '0.88rem' }}>{f.nickname}</strong>
+                          <span class={`friend-sub ${isOnline ? 'online-text' : ''}`}>{subText}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        class={`btn btn-sm ${isOnline && !isInvited ? 'btn-primary' : ''}`}
+                        disabled={!isOnline || isInvited}
+                        onClick={() => {
+                          onInviteFriend(f);
+                          setInvitedIds((prev) => ({ ...prev, [f.playerId]: true }));
+                          setTimeout(() => {
+                            setInvitedIds((prev) => ({ ...prev, [f.playerId]: false }));
+                          }, 4000);
+                        }}
+                      >
+                        {isInvited ? 'Invited ✓' : 'Invite'}
+                      </button>
+                    </div>
                   );
                 })}
               </div>
-            </div>
-          )}
-        </div>
-      )}
+            )}
+          </div>
+        );
+      })()}
 
       {isHost && offlineQrTransport && (
         <div class="panel col">

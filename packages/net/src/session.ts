@@ -241,6 +241,29 @@ export class HostTableController {
     this.startMatch();
   }
 
+  exportSnapshot(): { rules: GameRules; match: MatchState | null; hostSeat: Seat } {
+    return {
+      rules: this.rules,
+      match: this.match,
+      hostSeat: this.getHostSeat()
+    };
+  }
+
+  restoreSnapshot(snapshot: { rules?: GameRules; match?: MatchState | null; hostSeat?: Seat }): void {
+    if (snapshot.rules) {
+      this.rules = { ...this.rules, ...snapshot.rules };
+    }
+    if (snapshot.hostSeat !== undefined && snapshot.hostSeat !== this.getHostSeat()) {
+      this.moveHostToSeat(snapshot.hostSeat);
+    }
+    this.match = snapshot.match ?? null;
+    this.emitLobby();
+    if (this.match) {
+      this.broadcastViews([]);
+      this.scheduleTurnAndBots();
+    }
+  }
+
   submitHostAction(action: GameAction): void {
     const seat = this.getHostSeat();
     if (action.type === 'START_HAND') {

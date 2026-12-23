@@ -247,37 +247,58 @@ export class TrysteroTransport implements GameTransport {
 export interface FriendInvitePayload {
   readonly fromPlayerId: string;
   readonly fromNickname: string;
+  readonly fromAvatar?: string;
   readonly roomCode: string;
+  readonly roomName?: string;
   readonly sentAt: number;
+}
+
+export interface FriendHelloPayload {
+  readonly playerId: string;
+  readonly nickname: string;
+  readonly avatar: string;
+  readonly status: 'online' | 'in_lobby' | 'in_game';
+  readonly roomCode?: string;
+  readonly updatedAt: number;
 }
 
 export interface FriendPresenceState {
   readonly online: boolean;
   readonly lastSeen: number;
+  readonly status?: 'online' | 'in_lobby' | 'in_game';
   readonly roomCode?: string;
+  readonly profile?: {
+    readonly playerId: string;
+    readonly nickname: string;
+    readonly avatar: string;
+  };
 }
 
 export interface FriendChannelHandle {
   sendInvite: (invite: FriendInvitePayload) => void;
+  announceProfile: (hello: FriendHelloPayload) => void;
   leave: () => void;
 }
 
 /**
  * Lightweight 2G-friendly serverless friend presence & invite channel.
- * Uses MQTT-first with Nostr fallback so friends see live Online status and can send instant table invites.
+ * Uses MQTT-first with Nostr fallback so even guest players see live Online status,
+ * synced nicknames/avatars, and instant table invites.
  */
 export async function subscribeFriendChannel(
   pairSecret: string,
   onInvite: (invite: FriendInvitePayload) => void,
-  onPresence?: (state: FriendPresenceState) => void
+  onPresence?: (state: FriendPresenceState) => void,
+  initialHello?: FriendHelloPayload
 ): Promise<FriendChannelHandle> {
   let room: TrysteroRoomLike | null = null;
   for (const strategy of ['mqtt', 'nostr'] as SignalingStrategy[]) {
     try {
       const joinRoom = await loadStrategyJoinRoom(strategy);
+      // Use full pairSecret in room topic so different friend codes never collide
       room = joinRoom(
         { appId: `${APP_ID}.friends`, password: pairSecret },
-        `friend-${pairSecret.slice(0, 12)}`
+        `friend-${pairSecret}`
       );
       break;
     } catch {
@@ -285,11 +306,13 @@ export async function subscribeFriendChannel(
     }
   }
   if (!room) {
-    return { sendInvite: () => {}, leave: () => {} };
+    return { sendInvite: () => {}, announceProfile: () => {}, leave: () => {} };
   }
 
+  let currentHello: FriendHelloPayload | undefined = initialHello;
   const peerIds = new Set<string>();
   const [send, recv] = room.makeAction<FriendInvitePayload>('invite');
+  const [sendHello, recvHello] = room.makeAction<FriendHelloPayload>('hello');
 
   recv((payload) => {
     if (payload && typeof payload.roomCode === 'string' && typeof payload.fromNickname === 'string') {
@@ -297,9 +320,28 @@ export async function subscribeFriendChannel(
     }
   });
 
+  recvHello((payload) => {
+    if (!payload || typeof payload.nickname !== 'string') return;
+    if (currentHello && payload.playerId === currentHello.playerId) return;
+    onPresence?.({
+      online: true,
+      lastSeen: Date.now(),
+      status: payload.status ?? 'online',
+      roomCode: payload.roomCode,
+      profile: {
+        playerId: payload.playerId,
+        nickname: payload.nickname,
+        avatar: payload.avatar || 'p2'
+      }
+    });
+  });
+
   room.onPeerJoin((peerId) => {
     peerIds.add(peerId);
-    onPresence?.({ online: true, lastSeen: Date.now() });
+    onPresence?.({ online: true, lastSeen: Date.now(), status: 'online' });
+    if (currentHello) {
+      void sendHello(currentHello, peerId).catch(() => {});
+    }
   });
 
   room.onPeerLeave((peerId) => {
@@ -310,6 +352,10 @@ export async function subscribeFriendChannel(
   return {
     sendInvite: (invite) => {
       void send(invite).catch(() => {});
+    },
+    announceProfile: (hello) => {
+      currentHello = hello;
+      void sendHello(hello).catch(() => {});
     },
     leave: () => {
       try {

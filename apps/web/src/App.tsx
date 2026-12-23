@@ -9,6 +9,7 @@ import {
   type ThemeManifest
 } from '@twenty9/themes';
 import {
+  CloudSyncManager,
   GuestTableController,
   HostTableController,
   LocalBotsTransport,
@@ -16,15 +17,22 @@ import {
   OfflineQrTransport,
   TrysteroTransport,
   VoiceManager,
+  createFriendCode,
   generateRoomCode,
   isNativeLanAvailable,
   loadProfile,
   parseFriendCode,
   saveProfile,
   subscribeFriendChannel,
+  type CloudActiveSession,
+  type CloudRoomInvite,
+  type CloudUser,
   type DiscoveredLanRoom,
   type FriendChannelHandle,
+  type FriendHelloPayload,
   type FriendInvitePayload,
+  type PresenceStatus,
+  type SavedFriend,
   type StoredProfile,
   type TableControllerListener,
   type VoiceState
@@ -33,7 +41,14 @@ import { playBidTap, playCardToss, playTrickWin, playTrumpReveal, triggerHaptic 
 import { processAvatarFile } from './avatarUpload.js';
 import { STRINGS, type Lang } from './i18n.js';
 import { LobbyView } from './components/LobbyView.js';
-import { FriendsModal, ProfileModal, SettingsModal, ThemesModal, TutorialModal } from './components/Modals.js';
+import {
+  FriendsModal,
+  ProfileModal,
+  SettingsModal,
+  ThemesModal,
+  TutorialModal,
+  type FriendStatusView
+} from './components/Modals.js';
 import { QrScannerModal, extractRoomCodeFromQr } from './components/QrScannerModal.js';
 import { TableView } from './components/TableView.js';
 import { PortraitAvatar } from './components/Avatars.js';
@@ -110,8 +125,15 @@ export function App() {
   const [modal, setModal] = useState<'none' | 'tutorial' | 'themes' | 'profile' | 'friends' | 'settings' | 'host' | 'join'>('none');
   const [showHomeAvatarMenu, setShowHomeAvatarMenu] = useState<boolean>(false);
   const [qrScanTarget, setQrScanTarget] = useState<'none' | 'room' | 'offline-offer'>('none');
-  const [onlineFriends, setOnlineFriends] = useState<Record<string, boolean>>({});
+  const [p2pPresence, setP2pPresence] = useState<Record<string, FriendStatusView>>({});
+  const [cloudPresence, setCloudPresence] = useState<Record<string, FriendStatusView>>({});
+  const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
+  const [cloudFriendCode, setCloudFriendCode] = useState<string | null>(null);
   const friendChannelsRef = useRef<Map<string, FriendChannelHandle>>(new Map());
+  const cloudRef = useRef<CloudSyncManager | null>(null);
+  const applyingRemoteSyncRef = useRef<boolean>(false);
+  const profileSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sessionSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const homeAvatarFileRef = useRef<HTMLInputElement | null>(null);
   const homeAvatarCamRef = useRef<HTMLInputElement | null>(null);
   const lastBackPressRef = useRef<number>(0);
@@ -126,7 +148,20 @@ export function App() {
   const [activeEmotes, setActiveEmotes] = useState<Partial<Record<Seat, PresetEmoteId>>>({});
   const [hostLostCheckpoint, setHostLostCheckpoint] = useState<MatchCheckpoint | null>(null);
   const [hostLost, setHostLost] = useState<boolean>(false);
-  const [incomingInvite, setIncomingInvite] = useState<FriendInvitePayload | null>(null);
+  const [incomingInvite, setIncomingInvite] = useState<{
+    id?: string;
+    fromPlayerId: string;
+    fromNickname: string;
+    fromAvatar?: string;
+    roomCode: string;
+    roomName?: string;
+    source: 'cloud' | 'p2p';
+  } | null>(null);
+
+  const friendPresence = useMemo<Record<string, FriendStatusView>>(
+    () => ({ ...p2pPresence, ...cloudPresence }),
+    [p2pPresence, cloudPresence]
+  );
 
   // Offline modal state
   const [lanRooms, setLanRooms] = useState<DiscoveredLanRoom[]>([]);
@@ -180,53 +215,250 @@ export function App() {
     saveProfile(profile);
   }, [profile]);
 
+  // Cloud Sync (Supabase Auth + Realtime Profiles, Friends, Presence, Invites & Cross-Device Game State)
+  const applyRemoteSessionRef = useRef<(session: CloudActiveSession | null) => void>(() => {});
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+
+  useEffect(() => {
+    const supaUrl = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_SUPABASE_URL;
+    const supaKey = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_SUPABASE_ANON_KEY;
+    const mgr = new CloudSyncManager(supaUrl, supaKey, {
+      onAuthChange: (user) => {
+        setCloudUser(user);
+        if (!user) {
+          setCloudFriendCode(null);
+          setCloudPresence({});
+        }
+      },
+      onProfileSynced: (row) => {
+        applyingRemoteSyncRef.current = true;
+        setCloudFriendCode(row.friend_code);
+        setProfile((prev) => ({
+          ...prev,
+          identity: {
+            playerId: row.id,
+            nickname: row.nickname || prev.identity.nickname,
+            avatar: row.avatar || prev.identity.avatar
+          }
+        }));
+        if (row.active_theme_id) {
+          setPrefs((prev) => (prev.themeId === row.active_theme_id ? prev : { ...prev, themeId: row.active_theme_id }));
+        }
+        if (Array.isArray(row.custom_themes) && row.custom_themes.length > 0) {
+          const themes = row.custom_themes as ThemeManifest[];
+          setCustomThemes(themes);
+          try {
+            localStorage.setItem(CUSTOM_THEMES_KEY, JSON.stringify(themes));
+          } catch {
+            // ignore
+          }
+        }
+        setTimeout(() => {
+          applyingRemoteSyncRef.current = false;
+        }, 300);
+      },
+      onFriendsSynced: (cloudFriends) => {
+        setProfile((prev) => ({ ...prev, friends: cloudFriends }));
+      },
+      onPresenceChange: (presenceMap) => {
+        const next: Record<string, FriendStatusView> = {};
+        for (const [k, info] of Object.entries(presenceMap)) {
+          next[k] = { online: true, status: info.status, roomCode: info.roomCode };
+        }
+        setCloudPresence(next);
+      },
+      onInviteReceived: (inv: CloudRoomInvite) => {
+        setIncomingInvite({
+          id: inv.id,
+          fromPlayerId: inv.fromUserId,
+          fromNickname: inv.fromNickname,
+          fromAvatar: inv.fromAvatar,
+          roomCode: inv.roomCode,
+          roomName: inv.roomName,
+          source: 'cloud'
+        });
+      },
+      onRemoteSessionChange: (session) => {
+        applyRemoteSessionRef.current(session);
+      }
+    });
+    cloudRef.current = mgr;
+    void mgr.init({
+      nickname: profileRef.current.identity.nickname,
+      avatar: profileRef.current.identity.avatar,
+      activeThemeId: prefsRef.current.themeId
+    });
+    return () => {
+      mgr.destroy();
+      cloudRef.current = null;
+    };
+  }, []);
+
+  // Debounced cloud sync whenever nickname, avatar, or theme changes while signed in
+  useEffect(() => {
+    if (!cloudUser || applyingRemoteSyncRef.current) return;
+    if (profileSyncTimerRef.current) clearTimeout(profileSyncTimerRef.current);
+    profileSyncTimerRef.current = setTimeout(() => {
+      void cloudRef.current?.syncProfile({
+        nickname: profile.identity.nickname,
+        avatar: profile.identity.avatar,
+        activeThemeId: prefs.themeId,
+        customThemes
+      });
+    }, 600);
+    return () => {
+      if (profileSyncTimerRef.current) clearTimeout(profileSyncTimerRef.current);
+    };
+  }, [cloudUser, profile.identity.nickname, profile.identity.avatar, prefs.themeId, customThemes]);
+
+  // Track live Online / In Lobby / In Game presence across Cloud + P2P
+  const currentPresenceStatus: PresenceStatus = view ? 'in_game' : lobby ? 'in_lobby' : 'online';
+  const currentRoomCode = lobby && lobby.roomCode !== 'BOT-TABLE' ? lobby.roomCode : undefined;
+
+  useEffect(() => {
+    void cloudRef.current?.trackPresence(currentPresenceStatus, currentRoomCode);
+    const hello: FriendHelloPayload = {
+      playerId: profile.identity.playerId,
+      nickname: profile.identity.nickname || 'Player',
+      avatar: profile.identity.avatar,
+      status: currentPresenceStatus,
+      roomCode: currentRoomCode,
+      updatedAt: Date.now()
+    };
+    for (const ch of friendChannelsRef.current.values()) {
+      ch.announceProfile(hello);
+    }
+  }, [currentPresenceStatus, currentRoomCode, profile.identity.playerId, profile.identity.nickname, profile.identity.avatar]);
+
+  // Sync active game state to Supabase whenever lobby or view changes (Phone <-> Web handoff)
+  useEffect(() => {
+    if (!cloudUser || !lobby || applyingRemoteSyncRef.current) return;
+    if (sessionSyncTimerRef.current) clearTimeout(sessionSyncTimerRef.current);
+    sessionSyncTimerRef.current = setTimeout(() => {
+      if (lobby.roomCode === 'BOT-TABLE' && hostCtrlRef.current) {
+        void cloudRef.current?.saveActiveSession({
+          mode: 'bot',
+          roomCode: 'BOT-TABLE',
+          roomName: 'Practice vs Bots',
+          seat: hostCtrlRef.current.getHostSeat(),
+          role: 'host',
+          matchSnapshot: hostCtrlRef.current.exportSnapshot()
+        });
+      } else if (lobby.roomCode !== 'OFFLINE-LAN') {
+        const seatNow = isHost
+          ? hostCtrlRef.current?.getHostSeat() ?? 0
+          : guestCtrlRef.current?.getAssignedSeat() ?? 0;
+        void cloudRef.current?.saveActiveSession({
+          mode: 'online',
+          roomCode: lobby.roomCode,
+          roomName: lobby.roomCode,
+          seat: seatNow,
+          role: isHost ? 'host' : 'guest',
+          matchSnapshot: null
+        });
+      }
+    }, 450);
+    return () => {
+      if (sessionSyncTimerRef.current) clearTimeout(sessionSyncTimerRef.current);
+    };
+  }, [cloudUser, lobby, view, eventSeq, isHost]);
+
   // Handle #addfriend=XXXX-XXXX share links automatically
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (window.location.hash.startsWith('#addfriend=')) {
       const code = decodeURIComponent(window.location.hash.slice('#addfriend='.length));
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
       const parsed = parseFriendCode(code);
       if (parsed) {
         setProfile((prev) => {
-          if (prev.friends.some((f) => f.playerId === parsed.playerId)) return prev;
+          if (prev.friends.some((f) => f.playerId === parsed.playerId || f.pairSecret === parsed.pairSecret)) return prev;
           return { ...prev, friends: [...prev.friends, parsed] };
         });
         setNotice(`Added ${parsed.nickname} to your friends!`);
       }
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
   }, []);
 
+  // P2P Serverless Presence & Profile Sync (works even for Guest players without an account!)
+  const myOwnPairSecret = useMemo(() => {
+    const code = (cloudFriendCode || createFriendCode(profile)).replace(/[^A-Z0-9]/g, '');
+    return `t29-friend-${code}`;
+  }, [cloudFriendCode, profile.sessionToken, profile.identity.playerId]);
+
+  const friendSecretsKey = useMemo(
+    () => [myOwnPairSecret, ...profile.friends.map((f) => f.pairSecret)].join('|'),
+    [myOwnPairSecret, profile.friends]
+  );
+
   useEffect(() => {
-    if (profile.friends.length === 0 || typeof navigator === 'undefined' || !navigator.onLine) {
-      setOnlineFriends({});
+    if (typeof navigator === 'undefined' || !navigator.onLine) {
+      setP2pPresence({});
       return;
     }
+    const secrets = Array.from(new Set([myOwnPairSecret, ...profile.friends.map((f) => f.pairSecret)]));
     const cleanups: (() => void)[] = [];
     const channels = friendChannelsRef.current;
     channels.clear();
     let cancelled = false;
-    for (const f of profile.friends) {
+    const initialHello: FriendHelloPayload = {
+      playerId: profileRef.current.identity.playerId,
+      nickname: profileRef.current.identity.nickname || 'Player',
+      avatar: profileRef.current.identity.avatar,
+      status: currentPresenceStatus,
+      roomCode: currentRoomCode,
+      updatedAt: Date.now()
+    };
+
+    for (const secret of secrets) {
       void subscribeFriendChannel(
-        f.pairSecret,
+        secret,
         (inv) => {
-          if (!cancelled && inv.fromPlayerId !== profile.identity.playerId) {
-            setIncomingInvite(inv);
+          if (!cancelled && inv.fromPlayerId !== profileRef.current.identity.playerId) {
+            setIncomingInvite({
+              fromPlayerId: inv.fromPlayerId,
+              fromNickname: inv.fromNickname,
+              fromAvatar: inv.fromAvatar,
+              roomCode: inv.roomCode,
+              roomName: inv.roomName,
+              source: 'p2p'
+            });
           }
         },
         (presence) => {
-          if (!cancelled) {
-            setOnlineFriends((prev) => ({ ...prev, [f.pairSecret]: presence.online }));
+          if (cancelled) return;
+          if (secret !== myOwnPairSecret) {
+            setP2pPresence((prev) => ({
+              ...prev,
+              [secret]: { online: presence.online, status: presence.status ?? 'online', roomCode: presence.roomCode }
+            }));
           }
-        }
+          // Auto-reflect friend's live nickname & avatar changes in P2P guest mode!
+          if (presence.profile && secret !== myOwnPairSecret) {
+            const live = presence.profile;
+            setProfile((prev) => {
+              let changed = false;
+              const updated = prev.friends.map((f) => {
+                if (f.pairSecret === secret && (f.nickname !== live.nickname || f.avatar !== live.avatar)) {
+                  changed = true;
+                  return { ...f, nickname: live.nickname, avatar: live.avatar };
+                }
+                return f;
+              });
+              return changed ? { ...prev, friends: updated } : prev;
+            });
+          }
+        },
+        initialHello
       )
         .then((ch) => {
           if (cancelled) {
             ch.leave();
           } else {
-            channels.set(f.pairSecret, ch);
+            channels.set(secret, ch);
             cleanups.push(() => {
-              channels.delete(f.pairSecret);
+              channels.delete(secret);
               ch.leave();
             });
           }
@@ -237,9 +469,12 @@ export function App() {
       cancelled = true;
       for (const fn of cleanups) fn();
     };
-  }, [profile.friends, profile.identity.playerId]);
+  }, [friendSecretsKey]);
 
-  const cleanupSession = () => {
+  const cleanupSession = (clearCloud = false) => {
+    if (clearCloud && cloudUser) {
+      void cloudRef.current?.clearActiveSession();
+    }
     hostCtrlRef.current?.destroy();
     hostCtrlRef.current = null;
     guestCtrlRef.current?.destroy();
@@ -523,9 +758,40 @@ export function App() {
     setNotice(file.type === 'image/gif' ? 'Animated GIF profile picture set!' : 'Profile picture updated!');
   };
 
-  const handleInviteFriend = async (pairSecret: string) => {
-    let targetRoomCode = lobby && lobby.roomCode !== 'BOT-TABLE' ? lobby.roomCode : null;
+  const handleAddFriend = async (
+    rawCode: string
+  ): Promise<{ ok: true; friend: SavedFriend } | { ok: false; error: string }> => {
+    if (cloudUser && cloudRef.current) {
+      return await cloudRef.current.findAndAddFriendByCode(rawCode);
+    }
+    const parsed = parseFriendCode(rawCode);
+    if (!parsed) {
+      return { ok: false, error: 'Invalid friend code. Enter an 8-character code (e.g. ABCD-EFGH).' };
+    }
+    if (parsed.pairSecret === myOwnPairSecret) {
+      return { ok: false, error: 'That is your own friend code!' };
+    }
+    if (profile.friends.some((f) => f.playerId === parsed.playerId || f.pairSecret === parsed.pairSecret)) {
+      return { ok: false, error: 'Friend is already in your list.' };
+    }
+    setProfile((prev) => ({ ...prev, friends: [...prev.friends, parsed] }));
+    return { ok: true, friend: parsed };
+  };
+
+  const handleRemoveFriend = (friend: SavedFriend) => {
+    if (cloudUser && cloudRef.current) {
+      void cloudRef.current.removeFriend(friend.playerId);
+    }
+    setProfile((prev) => ({
+      ...prev,
+      friends: prev.friends.filter((x) => x.playerId !== friend.playerId && x.pairSecret !== friend.pairSecret)
+    }));
+  };
+
+  const handleInviteFriend = async (friend: SavedFriend) => {
+    let targetRoomCode = lobby && lobby.roomCode !== 'BOT-TABLE' && lobby.roomCode !== 'OFFLINE-LAN' ? lobby.roomCode : null;
     if (!targetRoomCode) {
+      setModal('none');
       await createOnlineTable();
       targetRoomCode = trysteroRef.current?.roomCode ?? null;
     }
@@ -533,25 +799,96 @@ export function App() {
       setNotice('Could not create an online table to invite your friend.');
       return;
     }
+
+    // 1. Send via Supabase Realtime if signed in
+    if (cloudUser && cloudRef.current) {
+      const res = await cloudRef.current.sendRoomInvite(friend.playerId, targetRoomCode, targetRoomCode);
+      if (res.ok) {
+        setNotice(`Invite sent to ${friend.nickname} for room ${targetRoomCode}!`);
+        return;
+      }
+    }
+
+    // 2. Fallback: P2P friend channel
     const payload: FriendInvitePayload = {
       fromPlayerId: profile.identity.playerId,
       fromNickname: profile.identity.nickname || 'Player',
+      fromAvatar: profile.identity.avatar,
       roomCode: targetRoomCode,
+      roomName: targetRoomCode,
       sentAt: Date.now()
     };
-    const existing = friendChannelsRef.current.get(pairSecret);
+    const existing = friendChannelsRef.current.get(friend.pairSecret);
     if (existing) {
       existing.sendInvite(payload);
-      setNotice(`Invite sent for room ${targetRoomCode}!`);
+      setNotice(`Invite sent to ${friend.nickname} for room ${targetRoomCode}!`);
       return;
     }
     try {
-      const ch = await subscribeFriendChannel(pairSecret, () => {});
+      const ch = await subscribeFriendChannel(friend.pairSecret, () => {});
       ch.sendInvite(payload);
       setTimeout(() => ch.leave(), 3000);
-      setNotice(`Invite sent for room ${targetRoomCode}!`);
+      setNotice(`Invite sent to ${friend.nickname} for room ${targetRoomCode}!`);
     } catch {
       setNotice('Could not send invite (check internet connection).');
+    }
+  };
+
+  const handleAcceptInvite = () => {
+    if (!incomingInvite) return;
+    const inv = incomingInvite;
+    setIncomingInvite(null);
+    if (inv.source === 'cloud' && inv.id) {
+      void cloudRef.current?.respondToInvite(inv.id, 'accepted');
+    }
+    setModal('none');
+    void joinOnlineTable(inv.roomCode);
+  };
+
+  const handleRejectInvite = () => {
+    if (!incomingInvite) return;
+    const inv = incomingInvite;
+    setIncomingInvite(null);
+    if (inv.source === 'cloud' && inv.id) {
+      void cloudRef.current?.respondToInvite(inv.id, 'rejected');
+    }
+  };
+
+  // Wire remote cross-device session handoff (Phone <-> Web)
+  applyRemoteSessionRef.current = (session: CloudActiveSession | null) => {
+    if (!session) {
+      // Other device intentionally left the bot game
+      if (lobby?.roomCode === 'BOT-TABLE') {
+        cleanupSession(false);
+        setNotice('Game closed on your other device.');
+      }
+      return;
+    }
+    applyingRemoteSyncRef.current = true;
+    try {
+      if (session.mode === 'bot' && session.match_snapshot) {
+        if (lobby?.roomCode === 'BOT-TABLE' && hostCtrlRef.current) {
+          hostCtrlRef.current.restoreSnapshot(session.match_snapshot as { rules?: GameRules; match?: never; hostSeat?: Seat });
+        } else if (!lobby) {
+          const p = ensureIdentity();
+          const transport = new LocalBotsTransport();
+          initVoice(null, null);
+          const host = new HostTableController(transport, p.identity, makeListener(), {}, null, 1050);
+          hostCtrlRef.current = host;
+          setIsHost(true);
+          host.restoreSnapshot(session.match_snapshot as { rules?: GameRules; match?: never; hostSeat?: Seat });
+          setNotice('Resumed your active game from your other device!');
+        }
+      } else if (session.mode === 'online' && session.room_code) {
+        if (!lobby || lobby.roomCode !== session.room_code) {
+          setNotice(`Synced from your other device · Rejoining ${session.room_code}...`);
+          void joinOnlineTable(session.room_code);
+        }
+      }
+    } finally {
+      setTimeout(() => {
+        applyingRemoteSyncRef.current = false;
+      }, 400);
     }
   };
 
@@ -601,68 +938,110 @@ export function App() {
     ? hostCtrlRef.current?.getHostSeat() ?? 0
     : guestCtrlRef.current?.getAssignedSeat() ?? 0;
 
+  const inviteToastNode = incomingInvite ? (
+    <div class="invite-toast" role="dialog" aria-label="Game invitation">
+      <div class="row" style={{ gap: '0.65rem', alignItems: 'center' }}>
+        <PortraitAvatar avatarKey={incomingInvite.fromAvatar || 'p2'} seedIndex={1} size={42} />
+        <div class="col" style={{ gap: '0.1rem', minWidth: 0, flex: 1 }}>
+          <strong style={{ fontSize: '0.94rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {incomingInvite.fromNickname}
+          </strong>
+          <span class="muted" style={{ fontSize: '0.8rem' }}>
+            Invited you to table <strong>{incomingInvite.roomName || incomingInvite.roomCode}</strong>
+          </span>
+        </div>
+      </div>
+      <div class="lobby-action-grid cols-2">
+        <button type="button" class="btn btn-sm" onClick={handleRejectInvite}>
+          Decline
+        </button>
+        <button type="button" class="btn btn-primary btn-sm" onClick={handleAcceptInvite}>
+          Accept &amp; Join
+        </button>
+      </div>
+    </div>
+  ) : null;
+
   if (lobby && view) {
     return (
-      <TableView
-        lang={prefs.lang}
-        lobby={lobby}
-        view={view}
-        isHost={isHost}
-        theme={activeTheme}
-        fourColor={prefs.fourColor}
-        soundOn={prefs.soundOn}
-        vibrateOn={prefs.vibrateOn}
-        turnDeadlineMs={turnDeadlineMs}
-        activeEmotes={activeEmotes}
-        latestEvents={latestEvents}
-        eventSeq={eventSeq}
-        voiceState={voiceState}
-        hostLost={hostLost}
-        onAction={(a: GameAction) => {
-          if (isHost) hostCtrlRef.current?.submitHostAction(a);
-          else guestCtrlRef.current?.submitAction(a);
-        }}
-        onEmote={(em) => {
-          if (isHost) hostCtrlRef.current?.sendEmote(em);
-          else guestCtrlRef.current?.sendEmote(em);
-        }}
-        onToggleSound={() => setPrefs((p) => ({ ...p, soundOn: !p.soundOn }))}
-        onToggleVibrate={() => setPrefs((p) => ({ ...p, vibrateOn: !p.vibrateOn }))}
-        onToggleMic={() => void voiceRef.current?.toggleMic()}
-        onToggleMasterMute={() => voiceRef.current?.toggleMasterMute()}
-        onTogglePeerMute={(peerId) => voiceRef.current?.togglePeerMute(peerId)}
-        onReadyNextHand={() => {
-          if (isHost) hostCtrlRef.current?.markHostReady();
-          else guestCtrlRef.current?.sendReadyNextHand();
-        }}
-        onTakeOverHost={() => void createOnlineTable(hostLostCheckpoint, lobby.roomCode)}
-        onRematch={() => hostCtrlRef.current?.rematch()}
-        onLeave={cleanupSession}
-      />
+      <>
+        {inviteToastNode}
+        <TableView
+          lang={prefs.lang}
+          lobby={lobby}
+          view={view}
+          isHost={isHost}
+          theme={activeTheme}
+          fourColor={prefs.fourColor}
+          soundOn={prefs.soundOn}
+          vibrateOn={prefs.vibrateOn}
+          turnDeadlineMs={turnDeadlineMs}
+          activeEmotes={activeEmotes}
+          latestEvents={latestEvents}
+          eventSeq={eventSeq}
+          voiceState={voiceState}
+          hostLost={hostLost}
+          onAction={(a: GameAction) => {
+            if (isHost) hostCtrlRef.current?.submitHostAction(a);
+            else guestCtrlRef.current?.submitAction(a);
+          }}
+          onEmote={(em) => {
+            if (isHost) hostCtrlRef.current?.sendEmote(em);
+            else guestCtrlRef.current?.sendEmote(em);
+          }}
+          onToggleSound={() => setPrefs((p) => ({ ...p, soundOn: !p.soundOn }))}
+          onToggleVibrate={() => setPrefs((p) => ({ ...p, vibrateOn: !p.vibrateOn }))}
+          onToggleMic={() => void voiceRef.current?.toggleMic()}
+          onToggleMasterMute={() => voiceRef.current?.toggleMasterMute()}
+          onTogglePeerMute={(peerId) => voiceRef.current?.togglePeerMute(peerId)}
+          onReadyNextHand={() => {
+            if (isHost) hostCtrlRef.current?.markHostReady();
+            else guestCtrlRef.current?.sendReadyNextHand();
+          }}
+          onTakeOverHost={() => void createOnlineTable(hostLostCheckpoint, lobby.roomCode)}
+          onRematch={() => hostCtrlRef.current?.rematch()}
+          onLeave={() => cleanupSession(true)}
+        />
+      </>
     );
   }
 
   if (lobby) {
     return (
-      <LobbyView
-        lang={prefs.lang}
-        lobby={lobby}
-        isHost={isHost}
-        mySeat={mySeat}
-        friends={profile.friends}
-        onlineFriends={onlineFriends}
-        onInviteFriend={(secret) => void handleInviteFriend(secret)}
-        offlineQrTransport={offlineQrRef.current}
-        onUpdateRules={(partial: Partial<GameRules>) => hostCtrlRef.current?.updateRules(partial)}
-        onToggleLock={() => hostCtrlRef.current?.setLocked(!lobby.locked)}
-        onPickSeat={(seat) => {
-          if (isHost) hostCtrlRef.current?.moveHostToSeat(seat);
-          else guestCtrlRef.current?.pickSeat(seat);
-        }}
-        onKickSeat={(seat) => hostCtrlRef.current?.kickSeat(seat)}
-        onStartMatch={() => hostCtrlRef.current?.startMatch()}
-        onLeave={cleanupSession}
-      />
+      <>
+        {inviteToastNode}
+        <LobbyView
+          lang={prefs.lang}
+          lobby={lobby}
+          isHost={isHost}
+          mySeat={mySeat}
+          friends={profile.friends}
+          friendPresence={friendPresence}
+          onInviteFriend={(friend) => void handleInviteFriend(friend)}
+          onOpenFriends={() => setModal('friends')}
+          offlineQrTransport={offlineQrRef.current}
+          onUpdateRules={(partial: Partial<GameRules>) => hostCtrlRef.current?.updateRules(partial)}
+          onToggleLock={() => hostCtrlRef.current?.setLocked(!lobby.locked)}
+          onPickSeat={(seat) => {
+            if (isHost) hostCtrlRef.current?.moveHostToSeat(seat);
+            else guestCtrlRef.current?.pickSeat(seat);
+          }}
+          onKickSeat={(seat) => hostCtrlRef.current?.kickSeat(seat)}
+          onStartMatch={() => hostCtrlRef.current?.startMatch()}
+          onLeave={() => cleanupSession(true)}
+        />
+        {modal === 'friends' && (
+          <FriendsModal
+            profile={profile}
+            friendPresence={friendPresence}
+            inRoom
+            onAddFriend={handleAddFriend}
+            onRemoveFriend={handleRemoveFriend}
+            onInviteFriend={(friend) => void handleInviteFriend(friend)}
+            onClose={() => setModal('none')}
+          />
+        )}
+      </>
     );
   }
 
@@ -693,29 +1072,7 @@ export function App() {
         </div>
       </header>
 
-      {incomingInvite && (
-        <div class="notice-bar row" style={{ justifyContent: 'space-between' }}>
-          <span>
-            <strong>{incomingInvite.fromNickname}</strong> invited you to <strong>{incomingInvite.roomCode}</strong>
-          </span>
-          <div class="row">
-            <button
-              type="button"
-              class="btn btn-primary btn-sm"
-              onClick={() => {
-                const code = incomingInvite.roomCode;
-                setIncomingInvite(null);
-                void joinOnlineTable(code);
-              }}
-            >
-              {t.join}
-            </button>
-            <button type="button" class="btn btn-sm btn-ghost" onClick={() => setIncomingInvite(null)}>
-              <IconClose size={14} />
-            </button>
-          </div>
-        </div>
-      )}
+      {inviteToastNode}
 
       {notice && (
         <div class="notice-bar">
@@ -843,11 +1200,16 @@ export function App() {
         </button>
         <button type="button" class="btn btn-sm btn-ghost" onClick={() => setModal('friends')}>
           <IconUsers size={15} /> Friends
-          {Object.values(onlineFriends).filter(Boolean).length > 0 && (
-            <span class="hud-pill accent" style={{ padding: '0.1rem 0.45rem', fontSize: '0.7rem' }}>
-              {Object.values(onlineFriends).filter(Boolean).length}
-            </span>
-          )}
+          {(() => {
+            const onlineCount = profile.friends.filter(
+              (f) => Boolean((friendPresence[f.playerId] ?? friendPresence[f.pairSecret])?.online)
+            ).length;
+            return onlineCount > 0 ? (
+              <span class="hud-pill accent" style={{ padding: '0.1rem 0.45rem', fontSize: '0.7rem' }}>
+                {onlineCount}
+              </span>
+            ) : null;
+          })()}
         </button>
       </nav>
 
@@ -882,6 +1244,13 @@ export function App() {
         <ProfileModal
           lang={prefs.lang}
           profile={profile}
+          cloudUser={cloudUser}
+          cloudConfigured={Boolean(cloudRef.current?.isConfigured)}
+          cloudFriendCode={cloudFriendCode}
+          onSignInGoogle={() => cloudRef.current?.signInWithGoogle() ?? Promise.resolve({ ok: false as const, error: 'Not configured' })}
+          onSignInEmail={(em, pw) => cloudRef.current?.signInWithEmail(em, pw) ?? Promise.resolve({ ok: false as const, error: 'Not configured' })}
+          onSignUpEmail={(em, pw, nick) => cloudRef.current?.signUpWithEmail(em, pw, nick) ?? Promise.resolve({ ok: false as const, error: 'Not configured' })}
+          onSignOut={() => cloudRef.current?.signOut() ?? Promise.resolve()}
           onUpdateProfile={setProfile}
           onClose={() => setModal('none')}
         />
@@ -890,9 +1259,11 @@ export function App() {
       {modal === 'friends' && (
         <FriendsModal
           profile={profile}
-          onlineFriends={onlineFriends}
-          onUpdateProfile={setProfile}
-          onInviteFriend={(secret) => void handleInviteFriend(secret)}
+          friendPresence={friendPresence}
+          inRoom={false}
+          onAddFriend={handleAddFriend}
+          onRemoveFriend={handleRemoveFriend}
+          onInviteFriend={(friend) => void handleInviteFriend(friend)}
           onClose={() => setModal('none')}
         />
       )}
