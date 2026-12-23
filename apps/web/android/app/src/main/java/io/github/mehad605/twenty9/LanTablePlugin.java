@@ -252,8 +252,8 @@ public class LanTablePlugin extends Plugin {
     @PluginMethod
     public void openExternalUrl(PluginCall call) {
         String url = call.getString("url", "");
-        if (url == null || url.isEmpty()) {
-            call.reject("Missing URL");
+        if (url == null || !url.startsWith("https://")) {
+            call.reject("Only https:// URLs are allowed");
             return;
         }
         try {

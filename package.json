@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "test": "vitest run",
+    "test:ci": "vitest run packages/engine/test/rules.test.ts packages/net/test/session.test.ts packages/net/test/cloud-and-friends.test.ts apps/web/test/regressions.test.ts",
     "test:watch": "vitest",
     "soak": "vitest run packages/engine/test/soak.test.ts",
     "typecheck": "tsc --noEmit",

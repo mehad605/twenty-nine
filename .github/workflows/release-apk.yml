@@ -3,17 +3,87 @@ name: Build & Release Signed Android APK
 on:
   push:
     tags:
-      - 'v*'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
+    inputs:
+      dry_run_tag:
+        description: 'SemVer tag to simulate in dry-run mode (e.g. v1.4.0; never publishes a release)'
+        required: true
+        default: 'v1.4.0'
+        type: string
 
-permissions:
-  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
 
 jobs:
-  android-apk:
+  validate:
+    name: Validate Code Quality & Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version_name: ${{ steps.version.outputs.version_name }}
+      version_code: ${{ steps.version.outputs.version_code }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate & Derive Deterministic SemVer Version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.dry_run_tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          TAG="$REF_NAME"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          fi
+          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "ERROR: Tag '$TAG' must match SemVer vMAJOR.MINOR.PATCH" >&2
+            exit 1
+          fi
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+          PATCH="${BASH_REMATCH[3]}"
+          VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}"
+          VERSION_CODE=$(( 10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH ))
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install, Typecheck & Run Full Tests
+        run: |
+          npm ci
+          npm run typecheck
+          npm run test:ci
+
+  release:
+    name: Build, Verify, Attest & Publish Release
+    needs: validate
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -40,65 +110,179 @@ jobs:
         working-directory: apps/web
         run: npx cap sync android
 
-      - name: Build release APK (signed if keystore secret is configured)
-        working-directory: apps/web/android
+      - name: Decode signing keystore to secure temp file
+        id: keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            KS_FILE="$(mktemp "$RUNNER_TEMP/twenty9-keystore-XXXXXX.jks")"
+            chmod 600 "$KS_FILE"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KS_FILE"
+            echo "path=$KS_FILE" >> "$GITHUB_OUTPUT"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build release APK
+        working-directory: apps/web/android
+        env:
+          KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          SIGNED: ${{ steps.keystore.outputs.signed }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_NAME: ${{ needs.validate.outputs.version_name }}
+          VERSION_CODE: ${{ needs.validate.outputs.version_code }}
         run: |
-          TAG="${GITHUB_REF_NAME:-v1.2.3}"
-          VERSION_NAME="${TAG#v}"
-          if [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
-            VERSION_CODE=$(( ${BASH_REMATCH[1]} * 10000 + ${BASH_REMATCH[2]} * 100 + ${BASH_REMATCH[3]} ))
-          else
-            VERSION_CODE=10000
-          fi
           echo "Building Android APK versionName=${VERSION_NAME} versionCode=${VERSION_CODE}"
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
-            ./gradlew assembleRelease \
+          if [ "$SIGNED" = "true" ]; then
+            ./gradlew assembleRelease --no-daemon \
               -PappVersionName="$VERSION_NAME" \
               -PappVersionCode="$VERSION_CODE" \
-              -Pandroid.injected.signing.store.file="$PWD/release.keystore" \
+              -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
               -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
               -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
               -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
             cp app/build/outputs/apk/release/app-release.apk ../twenty-nine-release.apk
           else
-            ./gradlew assembleRelease \
+            ./gradlew assembleRelease --no-daemon \
               -PappVersionName="$VERSION_NAME" \
               -PappVersionCode="$VERSION_CODE"
             cp app/build/outputs/apk/release/app-release-unsigned.apk ../twenty-nine-release.apk
           fi
 
-      - name: Report APK size & prepare versioned filename
+      - name: Shred temporary keystore
+        if: always()
+        env:
+          KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
         run: |
-          TAG="${GITHUB_REF_NAME:-dev}"
-          APK_NAME="twenty-nine-${TAG}.apk"
-          cp apps/web/twenty-nine-release.apk "apps/web/${APK_NAME}"
-          APK_BYTES=$(stat -c%s "apps/web/${APK_NAME}")
-          APK_MB=$(awk "BEGIN {printf \"%.2f\", $APK_BYTES / 1048576}")
-          echo "APK_NAME=$APK_NAME" >> $GITHUB_ENV
-          echo "APK_SIZE_MB=$APK_MB" >> $GITHUB_ENV
-          echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
-          echo "Built APK size: ${APK_MB} MB (${APK_BYTES} bytes)"
-          if [ "$APK_BYTES" -gt 10485760 ]; then
-            echo "::warning::APK exceeded 10 MB target (${APK_MB} MB)"
+          if [ -n "${KEYSTORE_PATH:-}" ] && [ -f "$KEYSTORE_PATH" ]; then
+            shred -u "$KEYSTORE_PATH" 2>/dev/null || rm -f "$KEYSTORE_PATH"
           fi
 
-      - name: Publish to GitHub Releases
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+      - name: Verify APK & Generate SHA-256 Checksums
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+          VERSION_NAME: ${{ needs.validate.outputs.version_name }}
+          VERSION_CODE: ${{ needs.validate.outputs.version_code }}
+          SIGNED: ${{ steps.keystore.outputs.signed }}
+        run: |
+          mkdir -p release-artifacts
+          APK_FILE="release-artifacts/twenty-nine-${TAG}.apk"
+          cp apps/web/twenty-nine-release.apk "$APK_FILE"
+          if [ "$SIGNED" = "true" ]; then
+            bash scripts/verify_release_apk.sh "$APK_FILE" "$VERSION_NAME" "$VERSION_CODE" 10485760
+          fi
+          APK_BYTES="$(wc -c < "$APK_FILE" | tr -d ' ')"
+          APK_MB="$(awk -v b="$APK_BYTES" 'BEGIN { printf "%.2f", b / 1048576 }')"
+          echo "APK_SIZE_MB=$APK_MB" >> "$GITHUB_ENV"
+          (cd release-artifacts && sha256sum "twenty-nine-${TAG}.apk" > SHA256SUMS.txt)
+
+      - name: Attest Build Provenance
+        uses: actions/attest-build-provenance@v2
         with:
-          name: "Twenty-Nine (29) ${{ env.RELEASE_TAG }} — Web PWA & Android APK"
-          files: apps/web/${{ env.APK_NAME }}
-          body: |
-            ## Play Now
-            - **Web & Installable PWA:** https://mehad605.github.io/twenty-nine/
-            - **Android APK:** Download `${{ env.APK_NAME }}` below (**${{ env.APK_SIZE_MB }} MB**, release-signed)
+          subject-path: 'release-artifacts/twenty-nine-*.apk'
 
-            ---
+      - name: Publish GitHub Release (Atomic Draft -> Upload -> Publish)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          APK_SIZE_MB: ${{ env.APK_SIZE_MB }}
+        run: |
+          APK_FILE="release-artifacts/twenty-nine-${TAG}.apk"
+          TITLE="Twenty-Nine (29) ${TAG} — Web PWA & Android APK"
+          cat > release-artifacts/RELEASE_BODY.md <<EOF
+          ## Play Now
+          - **Web & Installable PWA:** https://mehad605.github.io/twenty-nine/
+          - **Android APK:** Download \`twenty-nine-${TAG}.apk\` below (${APK_SIZE_MB} MB)
 
-            See [CHANGELOG.md](https://github.com/mehad605/twenty-nine/blob/main/CHANGELOG.md) for the full list of features, improvements, and fixes in `${{ env.RELEASE_TAG }}`.
+          See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/main/CHANGELOG.md) for the full list of changes in \`${TAG}\`.
+          EOF
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              "$APK_FILE" \
+              release-artifacts/SHA256SUMS.txt \
+              --draft \
+              --title "$TITLE" \
+              --notes-file release-artifacts/RELEASE_BODY.md
+          else
+            gh release upload "$TAG" \
+              "$APK_FILE" \
+              release-artifacts/SHA256SUMS.txt \
+              --clobber
+          fi
+          gh release edit "$TAG" \
+            --title "$TITLE" \
+            --notes-file release-artifacts/RELEASE_BODY.md \
+            --draft=false
+
+  dry-run:
+    name: Dry-Run Release Verification (Ephemeral Signing)
+    needs: validate
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Accept preinstalled Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - name: Build web bundle & sync Android
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          npm ci
+          npm run build
+          cd apps/web && npx cap sync android
+
+      - name: Generate ephemeral keystore, build & verify dry-run APK
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+          VERSION_NAME: ${{ needs.validate.outputs.version_name }}
+          VERSION_CODE: ${{ needs.validate.outputs.version_code }}
+        run: |
+          umask 077
+          KS_FILE="$(mktemp "$RUNNER_TEMP/dryrun-XXXXXX.jks")"
+          rm -f "$KS_FILE"
+          EPHEMERAL_PASS="$(openssl rand -hex 16)"
+          echo "::add-mask::$EPHEMERAL_PASS"
+          keytool -genkeypair -v -keystore "$KS_FILE" -alias dryrun \
+            -keyalg RSA -keysize 2048 -validity 1 \
+            -storepass "$EPHEMERAL_PASS" \
+            -dname "CN=TwentyNine DryRun,O=CI,C=US" >/dev/null 2>&1
+          (
+            cd apps/web/android
+            ./gradlew assembleRelease --no-daemon \
+              -PappVersionName="$VERSION_NAME" \
+              -PappVersionCode="$VERSION_CODE" \
+              -Pandroid.injected.signing.store.file="$KS_FILE" \
+              -Pandroid.injected.signing.store.password="$EPHEMERAL_PASS" \
+              -Pandroid.injected.signing.key.alias="dryrun" \
+              -Pandroid.injected.signing.key.password="$EPHEMERAL_PASS"
+          )
+          shred -u "$KS_FILE" 2>/dev/null || rm -f "$KS_FILE"
+          mkdir -p release-artifacts
+          APK_FILE="release-artifacts/twenty-nine-${TAG}-dryrun.apk"
+          cp apps/web/android/app/build/outputs/apk/release/app-release.apk "$APK_FILE"
+          bash scripts/verify_release_apk.sh "$APK_FILE" "$VERSION_NAME" "$VERSION_CODE" 10485760
+          (cd release-artifacts && sha256sum "$(basename "$APK_FILE")" > SHA256SUMS.txt)
+          cat release-artifacts/SHA256SUMS.txt

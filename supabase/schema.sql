@@ -4,11 +4,11 @@
 -- 1. User Profiles (synced across Web & Android, readable by friends for live name/avatar updates)
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
-  friend_code text unique not null,
-  nickname text not null default 'Player',
-  avatar text not null default 'p1',
-  active_theme_id text not null default 'kantha-obsidian',
-  custom_themes jsonb not null default '[]'::jsonb,
+  friend_code text unique not null check (friend_code ~ '^[A-Z0-9]{4}-[A-Z0-9]{4}$'),
+  nickname text not null default 'Player' check (char_length(nickname) <= 32),
+  avatar text not null default 'p1' check (octet_length(avatar) <= 700000),
+  active_theme_id text not null default 'kantha-obsidian' check (char_length(active_theme_id) <= 64),
+  custom_themes jsonb not null default '[]'::jsonb check (octet_length(custom_themes::text) <= 1000000),
   updated_at timestamptz not null default now()
 );
 
@@ -69,10 +69,11 @@ create table if not exists public.room_invites (
   id uuid primary key default gen_random_uuid(),
   from_user_id uuid not null references public.profiles(id) on delete cascade,
   to_user_id uuid not null references public.profiles(id) on delete cascade,
-  room_code text not null,
-  room_name text not null default '',
+  room_code text not null check (char_length(room_code) between 1 and 32),
+  room_name text not null default '' check (char_length(room_name) <= 40),
   status text not null default 'pending' check (status in ('pending', 'accepted', 'rejected', 'expired')),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint room_invites_no_self check (from_user_id <> to_user_id)
 );
 
 create index if not exists idx_room_invites_recipient on public.room_invites (to_user_id, status, created_at desc);
@@ -102,12 +103,12 @@ create policy "Recipients can respond to invites"
 create table if not exists public.active_sessions (
   user_id uuid primary key references public.profiles(id) on delete cascade,
   mode text not null check (mode in ('bot', 'online')),
-  room_code text not null,
-  room_name text not null default '',
-  seat integer not null default 0,
+  room_code text not null check (char_length(room_code) between 1 and 32),
+  room_name text not null default '' check (char_length(room_name) <= 40),
+  seat integer not null default 0 check (seat between 0 and 3),
   role text not null default 'host' check (role in ('host', 'guest')),
-  device_id text not null,
-  match_snapshot jsonb,
+  device_id text not null check (char_length(device_id) <= 64),
+  match_snapshot jsonb check (match_snapshot is null or octet_length(match_snapshot::text) <= 200000),
   updated_at timestamptz not null default now()
 );
 

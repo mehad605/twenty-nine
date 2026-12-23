@@ -1234,8 +1234,6 @@ export function App() {
         </button>
       </nav>
 
-      <p class="privacy-footnote">{t.p2pNotice}</p>
-
       {/* Modals */}
       {modal === 'tutorial' && <TutorialModal lang={prefs.lang} onClose={() => setModal('none')} />}
 

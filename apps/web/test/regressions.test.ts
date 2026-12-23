@@ -1,0 +1,112 @@
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { CLEAN_CLASSIC_THEME, sanitizeThemeManifest } from '@twenty9/themes';
+
+const ROOT = resolve(__dirname, '../../..');
+const read = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
+
+describe('Web & Android Critical Regression Guards', () => {
+  it('keeps CW/CCW left and right seat mapping geometrically accurate in TableView', () => {
+    const src = read('apps/web/src/components/TableView.tsx');
+    expect(src).toContain('const leftSeat = ((view.seat + 1) % 4) as Seat;');
+    expect(src).toContain('const rightSeat = ((view.seat + 3) % 4) as Seat;');
+    expect(src).toContain('seatOrderFrom(nextSeat(hand.dealer, view.rules.direction), view.rules.direction)');
+  });
+
+  it('keeps turn timer in its dedicated non-wrapping .k-timer-slot container', () => {
+    const src = read('apps/web/src/components/TableView.tsx');
+    const css = read('apps/web/src/styles.css');
+    expect(src).toContain('class="k-timer-slot"');
+    expect(css).toContain('.k-timer-slot {');
+    expect(css).toContain('min-width: 34px;');
+  });
+
+  it('prevents stale Service Worker caching on Android APK & Web PWA updates', () => {
+    const viteCfg = read('apps/web/vite.config.ts');
+    const mainTsx = read('apps/web/src/main.tsx');
+    const mainJava = read('apps/web/android/app/src/main/java/io/github/mehad605/twenty9/MainActivity.java');
+
+    expect(viteCfg).toContain('injectRegister: false');
+    expect(viteCfg).toContain('skipWaiting: true');
+    expect(viteCfg).toContain('clientsClaim: true');
+    expect(mainTsx).toContain('isNativeCapacitor');
+    expect(mainTsx).toContain("addEventListener('controllerchange'");
+    expect(mainJava).toContain('clearStaleWebViewCacheOnUpgrade');
+  });
+
+  it('supports Android Google OAuth deep-link callback (twenty9://auth/callback)', () => {
+    const manifest = read('apps/web/android/app/src/main/AndroidManifest.xml');
+    const mainJava = read('apps/web/android/app/src/main/java/io/github/mehad605/twenty9/MainActivity.java');
+    const pluginJava = read('apps/web/android/app/src/main/java/io/github/mehad605/twenty9/LanTablePlugin.java');
+
+    expect(manifest).toContain('android:scheme="twenty9"');
+    expect(manifest).toContain('android:host="auth"');
+    expect(mainJava).toContain('__twenty9HandleOAuthCallback');
+    expect(pluginJava).toContain('public void openExternalUrl');
+  });
+
+  it('configures Android 13+ Material You monochrome themed launcher icon', () => {
+    const ic = read('apps/web/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml');
+    const icRound = read('apps/web/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml');
+    const monoPath = resolve(ROOT, 'apps/web/android/app/src/main/res/drawable/ic_launcher_monochrome.xml');
+
+    expect(ic).toContain('<monochrome android:drawable="@drawable/ic_launcher_monochrome"');
+    expect(icRound).toContain('<monochrome android:drawable="@drawable/ic_launcher_monochrome"');
+    expect(existsSync(monoPath)).toBe(true);
+    const monoXml = readFileSync(monoPath, 'utf8');
+    expect(monoXml).toContain('android:viewportWidth="108"');
+    expect(monoXml).toContain('android:viewportHeight="108"');
+  });
+
+  it('supports deterministic Gradle versionName and versionCode injection for Obtainium', () => {
+    const gradle = read('apps/web/android/app/build.gradle');
+    expect(gradle).toContain("project.hasProperty('appVersionCode')");
+    expect(gradle).toContain("project.hasProperty('appVersionName')");
+  });
+
+  it('keeps the Home screen clean without the removed P2P privacy footnote', () => {
+    const app = read('apps/web/src/App.tsx');
+    expect(app).not.toContain('class="privacy-footnote"');
+  });
+
+  it('uses full non-truncated friend topic IDs in trysteroTransport', () => {
+    const net = read('packages/net/src/trysteroTransport.ts');
+    expect(net).toContain('`friend-${pairSecret}`');
+    expect(net).not.toContain('pairSecret.slice(0, 12)');
+  });
+
+  it('blocks CSS url() breakout injection in custom theme image URIs', () => {
+    const malicious = {
+      id: 'bad-skin',
+      name: 'Malicious',
+      assets: {
+        tableBgImage: 'https://evil.example/bg.png"); background: red; /*',
+        cardBackImage: 'javascript:alert(1)'
+      }
+    };
+    const res = sanitizeThemeManifest(malicious, CLEAN_CLASSIC_THEME);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.theme.assets).toBeUndefined();
+    }
+  });
+
+  it('restricts Android LanTablePlugin.openExternalUrl strictly to https:// URLs', () => {
+    const pluginJava = read('apps/web/android/app/src/main/java/io/github/mehad605/twenty9/LanTablePlugin.java');
+    expect(pluginJava).toContain('!url.startsWith("https://")');
+  });
+
+  it('ships universal AI & contributor onboarding guardrails', () => {
+    for (const rel of [
+      'AGENTS.md',
+      'CLAUDE.md',
+      'CONTRIBUTING.md',
+      '.github/PULL_REQUEST_TEMPLATE.md',
+      '.github/copilot-instructions.md',
+      '.cursor/rules/twenty-nine.mdc'
+    ]) {
+      expect(existsSync(resolve(ROOT, rel))).toBe(true);
+    }
+  });
+});

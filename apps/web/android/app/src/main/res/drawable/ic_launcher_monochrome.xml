@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Playing card outline centered in the 66dp adaptive safe zone -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.2"
+        android:strokeLineJoin="round"
+        android:pathData="M36,24 L72,24 C75.3,24 78,26.7 78,30 L78,78 C78,81.3 75.3,84 72,84 L36,84 C32.7,84 30,81.3 30,78 L30,30 C30,26.7 32.7,24 36,24 Z" />
+    <!-- Crisp geometric "2" -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M39,43 C39,38.8 42.2,36 46,36 C49.8,36 52.5,38.4 52.5,41.8 C52.5,45.5 49.5,47.8 44.5,51.5 L39,56 L53,56" />
+    <!-- Crisp geometric "9" -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M69,43 C69,46.6 66.2,49.2 62.7,49.2 C59.2,49.2 56.5,46.6 56.5,42.8 C56.5,38.9 59.3,36 62.9,36 C66.8,36 69.5,39.2 69.5,44.8 C69.5,51.8 66.2,56 61.2,56 C59.4,56 57.9,55.5 56.8,54.7" />
+    <!-- Minimal Spade (left) & Heart (right) beneath 29 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M46,63 C46,63 41,68 41,71 C41,72.9 42.5,74.2 44.2,74.2 C45,74.2 45.6,73.8 46,73.3 C46.4,73.8 47,74.2 47.8,74.2 C49.5,74.2 51,72.9 51,71 C51,68 46,63 46,63 Z M44.4,75.8 L47.6,75.8 L46,73.1 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M63,75.6 C63,75.6 57.5,71.8 57.5,68.1 C57.5,66.2 59,64.8 60.8,64.8 C61.9,64.8 62.6,65.4 63,66.2 C63.4,65.4 64.1,64.8 65.2,64.8 C67,64.8 68.5,66.2 68.5,68.1 C68.5,71.8 63,75.6 63,75.6 Z" />
+</vector>

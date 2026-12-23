@@ -61,12 +61,13 @@ function isSafeImageUri(val: unknown): val is string {
   if (typeof val !== 'string') return false;
   const s = val.trim();
   if (s.length === 0 || s.length > 450_000) return false;
+  // Reject characters that could break out of CSS url("...") or inject styles
+  if (/["'\\()\r\n]/.test(s)) return false;
   return (
     s.startsWith('data:image/png;base64,') ||
     s.startsWith('data:image/jpeg;base64,') ||
     s.startsWith('data:image/webp;base64,') ||
     s.startsWith('data:image/gif;base64,') ||
-    s.startsWith('data:image/svg+xml,') ||
     s.startsWith('data:image/svg+xml;base64,') ||
     s.startsWith('https://')
   );

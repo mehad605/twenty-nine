@@ -34,7 +34,7 @@ Keep this repository consistent, fast, offline-first, and zero-cost to operate. 
 Run from repo root:
 ```bash
 npm run typecheck
-npx vitest run packages/engine/test/rules.test.ts packages/net/test/session.test.ts
+npm run test:ci
 npm run build
 ```
 - When touching `packages/engine`: also run `npm run soak` (5,200+ bot matches).

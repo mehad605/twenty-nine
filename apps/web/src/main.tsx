@@ -28,7 +28,17 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       window.location.reload();
     });
     window.addEventListener('load', () => {
-      void navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+      void navigator.serviceWorker
+        .register('./sw.js', { scope: './' })
+        .then((reg) => {
+          void reg.update();
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              void reg.update();
+            }
+          });
+        })
+        .catch(() => {});
     });
   }
 }

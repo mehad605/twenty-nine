@@ -6,13 +6,13 @@
 
 **The classic 4-player South Asian card game — playable on Web and Android, online (even on 2G) or local Wi-Fi.**
 
-Free forever · No accounts · No ads · No tracking
+Free forever · Optional synced accounts · No ads · No tracking
 
 <br />
 
 [![Play in Browser](https://img.shields.io/badge/Play_in_Browser-Web_%26_PWA-f0c038?style=for-the-badge&logo=googlechrome&logoColor=111217)](https://mehad605.github.io/twenty-nine/)
 &nbsp;&nbsp;
-[![Download Android APK](https://img.shields.io/badge/Download_for_Android-APK_(1.8_MB)-1a1d28?style=for-the-badge&logo=android&logoColor=f0c038)](https://github.com/mehad605/twenty-nine/releases/latest)
+[![Download Android APK](https://img.shields.io/badge/Download_for_Android-APK_(1.9_MB)-1a1d28?style=for-the-badge&logo=android&logoColor=f0c038)](https://github.com/mehad605/twenty-nine/releases/latest)
 
 [![Latest Release](https://img.shields.io/github/v/release/mehad605/twenty-nine?style=flat-square&color=f0c038&labelColor=11131b)](https://github.com/mehad605/twenty-nine/releases/latest)
 &nbsp;
@@ -54,8 +54,8 @@ Free forever · No accounts · No ads · No tracking
 ## Highlights
 
 - **Web & Android Play Together:** Join the exact same online table from any browser or Android phone—even across continents and on **2G mobile networks**.
-- **No Sign-Up Needed:** Pick a name and custom profile picture (**photo, animated GIF, or camera capture**) and play immediately.
-- **Friends with Live Online Presence:** Add friends via a short 8-character Friend Code (`XXXX-XXXX`), QR scan, or `#addfriend=` link—see who is **Online** in real time and invite them in one tap.
+- **Play Instantly or Sync Across Devices:** Jump straight in as a guest (photo, animated GIF, or camera avatar), or sign in with **Google or Email** to keep your profile, friends, themes, and active games synced live between Android and Web.
+- **Friends with Live Online Presence & Lobby Invites:** Add friends via a short 8-character Friend Code (`XXXX-XXXX`), QR scan, or `#addfriend=` link—see live **Online / In Lobby / In Game** status, invite online friends directly from the Online Room lobby, and accept or decline invites in one tap.
 - **Integrated QR Scanner:** Scan room or friend QR codes with your live camera **or** pick a QR screenshot from your files on both Android and Web.
 - **Smart Bots & Seamless Rejoin:** Card-counting bots fill empty seats (and immediately cover any player who disconnects), while every human player's seat/team stays strictly reserved so they can rejoin mid-hand with the room code.
 - **Ready-Up & Automatic Host Handover:** All players ready up for the next hand (or Host taps **Deal Now**). If the host leaves or goes idle for 30s, host control transfers smoothly without losing the match score.

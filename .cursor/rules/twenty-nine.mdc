@@ -1,0 +1,7 @@
+---
+description: Twenty-Nine (29) contributor and AI agent guidelines
+alwaysApply: true
+---
+
+Before editing any code, read and follow `AGENTS.md` in the repository root.
+It defines architecture boundaries, Web/Android parity, portrait/landscape CSS isolation, security rules, required verification commands (`npm run typecheck`, `npm run test:ci`, `npm run build`), and PR visual-proof requirements.

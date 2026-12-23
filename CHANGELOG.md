@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.3] - 2026-12-23
+
+### Added
+- **Android 13+ Material You Themed Launcher Icon:** Added a crisp monochrome vector launcher icon (`ic_launcher_monochrome.xml`) wired into adaptive icons so Twenty-Nine matches your Android global theme.
+- **Automated PR CI & Regression Test Suite:** Added `.github/workflows/ci.yml` (typecheck, 29 unit & regression tests, Web build, Android Gradle compile check, PR dependency review), `scripts/verify_release_apk.sh` (apksigner + size + SemVer checks), `SHA256SUMS.txt`, SLSA build provenance attestation, and release dry-run mode.
+- **Universal AI & Contributor Onboarding:** Added `CLAUDE.md`, `.github/copilot-instructions.md`, `.cursor/rules/twenty-nine.mdc`, `CONTRIBUTING.md`, and `.github/PULL_REQUEST_TEMPLATE.md` so any human or AI contributor automatically follows repo rules and visual-proof standards.
+
+### Improved & Fixed
+- **Web PWA Auto-Updates:** Enabled `skipWaiting`, `clientsClaim`, and automatic `reg.update()` checks on tab focus so Web PWA updates apply immediately without stale Service Worker caches.
+- **Cleaner Home Screen:** Removed the technical P2P privacy footnote from the Home screen.
+- **Security Hardening:** Blocked CSS `url()` breakout injection in custom theme image URIs (`packages/themes`), restricted Android `openExternalUrl` strictly to `https://` URLs, and added payload/self-invite `CHECK` constraints to `supabase/schema.sql`.
+
 ## [1.3.2] - 2026-12-23
 
 ### Improved & Fixed
