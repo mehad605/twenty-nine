@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import QRCode from 'qrcode';
-import type { GameAction, GameEvent, PlayerView, Seat, Suit, Trick } from '@twenty9/engine';
+import {
+  nextSeat,
+  seatOrderFrom,
+  type GameAction,
+  type GameEvent,
+  type PlayerView,
+  type Seat,
+  type Suit,
+  type Trick
+} from '@twenty9/engine';
 import type { LobbySnapshot, PresetEmoteId } from '@twenty9/protocol';
 import type { ThemeManifest } from '@twenty9/themes';
 import type { VoiceState } from '@twenty9/net';
@@ -173,7 +182,7 @@ export function TableView({
     } else {
       setFlyingDealCards(true);
       setDealingWave((w) => w + 1);
-      schedule(() => setFlyingDealCards(false), 950);
+      schedule(() => setFlyingDealCards(false), 1200);
     }
   };
 
@@ -181,7 +190,7 @@ export function TableView({
     setShuffling(false);
     setFlyingDealCards(true);
     setDealingWave((w) => w + 1);
-    schedule(() => setFlyingDealCards(false), 950);
+    schedule(() => setFlyingDealCards(false), 1200);
   };
 
   useEffect(() => {
@@ -345,10 +354,12 @@ export function TableView({
 
   if (!hand) return null;
 
+  // Clockwise around table: South (seat) -> West (+1, left) -> North (+2, top) -> East (+3, right)
   const bottomSeat = view.seat;
-  const rightSeat = ((view.seat + 1) % 4) as Seat;
+  const leftSeat = ((view.seat + 1) % 4) as Seat;
   const topSeat = ((view.seat + 2) % 4) as Seat;
-  const leftSeat = ((view.seat + 3) % 4) as Seat;
+  const rightSeat = ((view.seat + 3) % 4) as Seat;
+  const dealOrder = seatOrderFrom(nextSeat(hand.dealer, view.rules.direction), view.rules.direction);
 
   const myTeam = view.team;
   const oppTeam = (1 - myTeam) as 0 | 1;
@@ -644,15 +655,19 @@ export function TableView({
 
         {flyingDealCards && (
           <div class="deal-burst" aria-hidden="true">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={`t-${i}`} class="deal-fly deal-to-top" style={{ '--d': `${i * 75}ms` } as Record<string, string>} />
-            ))}
-            {[0, 1, 2, 3].map((i) => (
-              <div key={`r-${i}`} class="deal-fly deal-to-right" style={{ '--d': `${i * 75 + 40}ms` } as Record<string, string>} />
-            ))}
-            {[0, 1, 2, 3].map((i) => (
-              <div key={`l-${i}`} class="deal-fly deal-to-left" style={{ '--d': `${i * 75 + 80}ms` } as Record<string, string>} />
-            ))}
+            {[0, 1, 2, 3].flatMap((cardIdx) =>
+              dealOrder.map((seat, seatIdx) => {
+                const dir = seatDir(seat);
+                const delayMs = (cardIdx * 4 + seatIdx) * 45;
+                return (
+                  <div
+                    key={`${dir}-${cardIdx}`}
+                    class={`deal-fly deal-to-${dir}`}
+                    style={{ '--d': `${delayMs}ms` } as Record<string, string>}
+                  />
+                );
+              })
+            )}
           </div>
         )}
 
@@ -661,7 +676,7 @@ export function TableView({
           <div class="bid-board">
             <div class="bid-board-title">Auction · Min {view.rules.minBid}</div>
             <div class="bid-board-rows">
-              {([0, 1, 2, 3] as Seat[]).map((s) => {
+              {dealOrder.map((s) => {
                 const b = latestBidBySeat[s];
                 const isHighest = hand.highestBidder === s;
                 const isTurnNow = hand.turnSeat === s;

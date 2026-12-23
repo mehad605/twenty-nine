@@ -323,7 +323,7 @@ export function LobbyView({
                   class={`seg-pill ${rules.direction === dir ? 'active' : ''}`}
                   onClick={() => onUpdateRules({ direction: dir })}
                 >
-                  {dir}
+                  {dir === 'CCW' ? '↺ CCW' : '↻ CW'}
                 </button>
               ))}
             </div>

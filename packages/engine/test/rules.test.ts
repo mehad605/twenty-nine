@@ -7,6 +7,7 @@ import {
   createMatch,
   getLegalActions,
   redactStateForSeat,
+  sortHand,
   sumCardPoints,
   type Card,
   type MatchState,
@@ -49,6 +50,15 @@ describe('Twenty-Nine Rules Engine', () => {
     const deck = createDeck();
     expect(deck).toHaveLength(32);
     expect(sumCardPoints(deck)).toBe(28);
+  });
+
+  it('sorts hands right-to-left by H, S, D, C and within suit by J, 9, A, 10, K, Q, 8, 7', () => {
+    const sorted = sortHand(createDeck());
+    const rightToLeft = [...sorted].reverse();
+    const expectedSuits = ['H', 'S', 'D', 'C'] as const;
+    const expectedRanks = ['J', '9', 'A', '10', 'K', 'Q', '8', '7'] as const;
+    const expectedIds = expectedSuits.flatMap((s) => expectedRanks.map((r) => `${r}${s}`));
+    expect(rightToLeft.map((card) => card.id)).toEqual(expectedIds);
   });
 
   it('is strictly deterministic for the same seed', () => {

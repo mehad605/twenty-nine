@@ -98,9 +98,11 @@ export function compareCardsInTrick(
 }
 
 export function sortHand(cards: readonly Card[]): Card[] {
-  const suitOrder: Record<Suit, number> = { S: 0, H: 1, C: 2, D: 3 };
+  // Right-to-left suits: Hearts, Spades, Diamonds, Clubs (so left-to-right: C, D, S, H)
+  // Right-to-left ranks within suit: J, 9, A, 10, K, Q, 8, 7 (so left-to-right: 7 -> J)
+  const suitOrder: Record<Suit, number> = { C: 0, D: 1, S: 2, H: 3 };
   return [...cards].sort((a, b) => {
     if (a.suit !== b.suit) return suitOrder[a.suit] - suitOrder[b.suit];
-    return RANK_STRENGTH[b.rank] - RANK_STRENGTH[a.rank];
+    return RANK_STRENGTH[a.rank] - RANK_STRENGTH[b.rank];
   });
 }

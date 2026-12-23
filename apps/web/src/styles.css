@@ -366,10 +366,15 @@ button, input, select, textarea {
 .deal-to-top { animation: dealTop 0.44s cubic-bezier(0.18, 0.9, 0.25, 1.08) var(--d, 0ms) both; }
 .deal-to-right { animation: dealRight 0.44s cubic-bezier(0.18, 0.9, 0.25, 1.08) var(--d, 0ms) both; }
 .deal-to-left { animation: dealLeft 0.44s cubic-bezier(0.18, 0.9, 0.25, 1.08) var(--d, 0ms) both; }
+.deal-to-bottom { animation: dealBottom 0.44s cubic-bezier(0.18, 0.9, 0.25, 1.08) var(--d, 0ms) both; }
 
 @keyframes dealTop {
   from { transform: translate(0, 0) scale(0.75) rotate(0deg); opacity: 1; }
   to { transform: translate(0, -34vh) scale(0.55) rotate(22deg); opacity: 0; }
+}
+@keyframes dealBottom {
+  from { transform: translate(0, 0) scale(0.75) rotate(0deg); opacity: 1; }
+  to { transform: translate(0, 34vh) scale(0.6) rotate(-14deg); opacity: 0; }
 }
 @keyframes dealRight {
   from { transform: translate(0, 0) scale(0.75) rotate(0deg); opacity: 1; }

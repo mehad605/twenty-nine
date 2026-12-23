@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.2] - 2026-12-23
+
+### Improved & Fixed
+- **Clockwise (CW) vs Counter-Clockwise (CCW) Play & Dealing:** Fixed inverted left/right seat mapping around the table so `CW` (`Bottom → Left → Top → Right`) and `CCW` (`Bottom → Right → Top → Left`) accurately match the selected rule, updated the card-dealing animation (`deal-burst`) to sweep around all 4 seats in the active direction, and aligned Auction Board rows with the live turn order.
+- **Right-to-Left Card Sorting:** Sorted player hands so reading right-to-left orders suits **Hearts → Spades → Diamonds → Clubs** and ranks within each suit **J → 9 → A → 10 → K → Q → 8 → 7**.
+
 ## [1.2.1] - 2026-12-22
 
 ### Improved & Fixed
