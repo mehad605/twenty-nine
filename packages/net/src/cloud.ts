@@ -230,6 +230,29 @@ export class CloudSyncManager {
 
   async signInWithGoogle(redirectTo?: string): Promise<{ ok: true } | { ok: false; error: string }> {
     if (!this.client) return { ok: false, error: 'Cloud sync is not configured for this build.' };
+    const cap = (typeof window !== 'undefined'
+      ? (window as unknown as {
+          Capacitor?: {
+            isNativePlatform?: () => boolean;
+            Plugins?: { LanTable?: { openExternalUrl?: (opts: { url: string }) => Promise<void> } };
+          };
+        }).Capacitor
+      : undefined);
+    const isNative = Boolean(cap?.isNativePlatform?.());
+
+    if (isNative && cap?.Plugins?.LanTable?.openExternalUrl) {
+      const { data, error } = await this.client.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: 'twenty9://auth/callback',
+          skipBrowserRedirect: true
+        }
+      });
+      if (error || !data?.url) return { ok: false, error: error?.message ?? 'Could not start Google sign-in.' };
+      await cap.Plugins.LanTable.openExternalUrl({ url: data.url });
+      return { ok: true };
+    }
+
     const { error } = await this.client.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -238,6 +261,30 @@ export class CloudSyncManager {
     });
     if (error) return { ok: false, error: error.message };
     return { ok: true };
+  }
+
+  async handleOAuthCallbackUrl(rawUrl: string): Promise<void> {
+    if (!this.client) return;
+    try {
+      const parsed = new URL(rawUrl);
+      const code = parsed.searchParams.get('code');
+      if (code) {
+        await this.client.auth.exchangeCodeForSession(code);
+        return;
+      }
+      const hash = parsed.hash.startsWith('#') ? parsed.hash.slice(1) : parsed.hash;
+      const hashParams = new URLSearchParams(hash);
+      const accessToken = hashParams.get('access_token');
+      const refreshToken = hashParams.get('refresh_token');
+      if (accessToken && refreshToken) {
+        await this.client.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken
+        });
+      }
+    } catch {
+      // Ignore malformed deep links
+    }
   }
 
   async signInWithEmail(email: string, password: string): Promise<{ ok: true } | { ok: false; error: string }> {

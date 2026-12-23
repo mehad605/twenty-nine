@@ -284,12 +284,17 @@ export function App() {
       }
     });
     cloudRef.current = mgr;
+    const win = window as unknown as { __twenty9HandleOAuthCallback?: (url: string) => void };
+    win.__twenty9HandleOAuthCallback = (url: string) => {
+      void mgr.handleOAuthCallbackUrl(url);
+    };
     void mgr.init({
       nickname: profileRef.current.identity.nickname,
       avatar: profileRef.current.identity.avatar,
       activeThemeId: prefsRef.current.themeId
     });
     return () => {
+      delete win.__twenty9HandleOAuthCallback;
       mgr.destroy();
       cloudRef.current = null;
     };

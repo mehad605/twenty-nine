@@ -1,11 +1,14 @@
 package io.github.mehad605.twenty9;
 
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     @Override
@@ -13,6 +16,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LanTablePlugin.class);
         super.onCreate(savedInstanceState);
         enableImmersiveFullscreen();
+        handleAuthIntent(getIntent());
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -31,6 +35,28 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAuthIntent(intent);
+    }
+
+    private void handleAuthIntent(Intent intent) {
+        if (intent == null) return;
+        Uri data = intent.getData();
+        if (data == null || !"twenty9".equals(data.getScheme())) return;
+        final String url = data.toString();
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().post(() ->
+                getBridge().getWebView().evaluateJavascript(
+                    "(function(){ if (window.__twenty9HandleOAuthCallback) { window.__twenty9HandleOAuthCallback(" + JSONObject.quote(url) + "); } })()",
+                    null
+                )
+            );
+        }
     }
 
     @Override

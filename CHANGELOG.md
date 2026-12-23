@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.1] - 2026-12-23
+
+### Improved & Fixed
+- **Android Google Sign-In Support:** Opens Google OAuth in Android's system browser (bypassing Google's WebView `disallowed_useragent` block) and returns cleanly into Twenty-Nine via the `twenty9://auth/callback` deep link.
+
 ## [1.3.0] - 2026-12-23
 
 ### Added

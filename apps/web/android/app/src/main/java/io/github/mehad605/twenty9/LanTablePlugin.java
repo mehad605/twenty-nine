@@ -1,6 +1,8 @@
 package io.github.mehad605.twenty9;
 
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import com.getcapacitor.JSObject;
@@ -245,6 +247,23 @@ public class LanTablePlugin extends Plugin {
         try { if (guestSocket != null) guestSocket.close(); } catch (Exception ignored) {}
         guestSocket = null;
         guestWriter = null;
+    }
+
+    @PluginMethod
+    public void openExternalUrl(PluginCall call) {
+        String url = call.getString("url", "");
+        if (url == null || url.isEmpty()) {
+            call.reject("Missing URL");
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Failed to open browser: " + e.getMessage());
+        }
     }
 
     private String findLocalIpv4() {
