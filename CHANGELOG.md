@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.2] - 2026-12-23
+
+### Improved & Fixed
+- **Fixed Stale Android APK Updates (Service Worker Cache):** Automatically clears stale WebView Service Worker caches when an Android APK is updated (e.g., via Obtainium) and disables Service Worker registration inside Capacitor Android so updates appear immediately without clearing app data.
+- **Auto-Refresh Web PWA Updates:** Automatically reloads the Web PWA when a new Service Worker version takes control.
+- **Direct Sign In / Sync Pill on Home Screen:** Added a visible **Sign In / Sync** (or green **Synced**) button right on the Home screen card so Google/Email login is immediately discoverable.
+
 ## [1.3.1] - 2026-12-23
 
 ### Improved & Fixed

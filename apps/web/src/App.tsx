@@ -1099,10 +1099,26 @@ export function App() {
               <PortraitAvatar avatarKey={profile.identity.avatar} seedIndex={0} size={56} />
             </button>
             <div class="col" style={{ flex: 1, gap: '0.35rem' }}>
-              <span class="field-label">{t.nickname}</span>
+              <div class="row-between">
+                <span class="field-label">{t.nickname}</span>
+                <button
+                  type="button"
+                  class={`sync-badge ${cloudUser ? 'online' : ''}`}
+                  style={{ cursor: 'pointer', background: cloudUser ? undefined : 'rgba(240, 192, 56, 0.12)', borderColor: cloudUser ? undefined : 'rgba(240, 192, 56, 0.42)', color: cloudUser ? undefined : '#f0c038' }}
+                  onClick={() => setModal('profile')}
+                >
+                  {cloudUser ? (
+                    <>
+                      <span class="online-dot online" /> Synced
+                    </>
+                  ) : (
+                    'Sign In / Sync'
+                  )}
+                </button>
+              </div>
               <input
                 class="input"
-                maxLength={24}
+                maxLength={18}
                 placeholder={t.nicknamePlaceholder}
                 value={profile.identity.nickname}
                 onInput={(e) =>
