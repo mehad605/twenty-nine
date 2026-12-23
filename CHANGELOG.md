@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.3] - 2026-12-23
+
+### Improved & Fixed
+- **Android APK Versioning (Obtainium Fix):** Automatically inject `versionName` (e.g., `1.2.3`) and monotonically increasing `versionCode` (`MAJOR*10000 + MINOR*100 + PATCH`) from the release git tag into `build.gradle` during CI builds so Obtainium and Android package installers accurately detect installed versions and stop showing stale update prompts.
+
 ## [1.2.2] - 2026-12-23
 
 ### Improved & Fixed

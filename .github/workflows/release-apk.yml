@@ -45,16 +45,28 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          TAG="${GITHUB_REF_NAME:-v1.2.3}"
+          VERSION_NAME="${TAG#v}"
+          if [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            VERSION_CODE=$(( ${BASH_REMATCH[1]} * 10000 + ${BASH_REMATCH[2]} * 100 + ${BASH_REMATCH[3]} ))
+          else
+            VERSION_CODE=10000
+          fi
+          echo "Building Android APK versionName=${VERSION_NAME} versionCode=${VERSION_CODE}"
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
             ./gradlew assembleRelease \
+              -PappVersionName="$VERSION_NAME" \
+              -PappVersionCode="$VERSION_CODE" \
               -Pandroid.injected.signing.store.file="$PWD/release.keystore" \
               -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
               -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
               -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
             cp app/build/outputs/apk/release/app-release.apk ../twenty-nine-release.apk
           else
-            ./gradlew assembleRelease
+            ./gradlew assembleRelease \
+              -PappVersionName="$VERSION_NAME" \
+              -PappVersionCode="$VERSION_CODE"
             cp app/build/outputs/apk/release/app-release-unsigned.apk ../twenty-nine-release.apk
           fi
 
