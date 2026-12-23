@@ -173,6 +173,28 @@ button, input, select, textarea {
   white-space: nowrap;
   flex-shrink: 0;
 }
+.k-timer.paused {
+  background: rgba(240, 192, 56, 0.2);
+  color: #f0c038;
+  border: 1px solid rgba(240, 192, 56, 0.45);
+}
+
+.host-crown-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 99px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background: rgba(240, 192, 56, 0.16);
+  color: #f0c038;
+  border: 1px solid rgba(240, 192, 56, 0.42);
+  vertical-align: middle;
+}
 
 .k-bar {
   height: 4px;

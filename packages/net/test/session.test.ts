@@ -1,11 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   GuestTableController,
   HostTableController,
+  pickNextHumanHost,
   type GameTransport,
   type TransportDiagnostics
 } from '../src/index.js';
-import { parseWireMessage, type LobbySnapshot, type WireMessage } from '@twenty9/protocol';
+import {
+  parseWireMessage,
+  type LobbySnapshot,
+  type MatchCheckpoint,
+  type PendingSeatJoinRequest,
+  type SeatAssignment,
+  type WireMessage
+} from '@twenty9/protocol';
 import { CLEAN_CLASSIC_THEME, sanitizeThemeManifest } from '@twenty9/themes';
 import type { PlayerView } from '@twenty9/engine';
 
@@ -173,5 +181,479 @@ describe('Protocol, Themes & Multiplayer Session', () => {
     host.destroy();
     guest.destroy();
     guestRejoined.destroy();
+  });
+
+  it('pickNextHumanHost never promotes bots or disconnected players and prioritizes ready humans', () => {
+    const seatsWithBots: SeatAssignment[] = [
+      { seat: 0, playerId: 'p_host', nickname: 'Alice', avatar: 'p1', isBot: false, isHost: true, connected: true },
+      { seat: 1, playerId: null, nickname: 'Bot West', avatar: 'b', isBot: true, isHost: false, connected: true },
+      { seat: 2, playerId: 'p_disc', nickname: 'OfflineDan', avatar: 'p2', isBot: false, isHost: false, connected: false },
+      { seat: 3, playerId: 'p_carol', nickname: 'Carol', avatar: 'p3', isBot: false, isHost: false, connected: true }
+    ];
+    // Skips Bot West (seat 1) and disconnected Dan (seat 2), elects Carol (seat 3)
+    expect(pickNextHumanHost(seatsWithBots, 'p_host')?.playerId).toBe('p_carol');
+
+    // Only bots remaining -> returns null (bots NEVER become host)
+    const onlyBots: SeatAssignment[] = [
+      { seat: 0, playerId: 'p_host', nickname: 'Alice', avatar: 'p1', isBot: false, isHost: true, connected: true },
+      { seat: 1, playerId: null, nickname: 'Bot West', avatar: 'b', isBot: true, isHost: false, connected: true },
+      { seat: 2, playerId: null, nickname: 'Bot North', avatar: 'b', isBot: true, isHost: false, connected: true },
+      { seat: 3, playerId: null, nickname: 'Bot East', avatar: 'b', isBot: true, isHost: false, connected: true }
+    ];
+    expect(pickNextHumanHost(onlyBots, 'p_host')).toBeNull();
+
+    // Two connected humans: seat 2 is already ready -> seat 2 is prioritized over seat 1
+    const twoHumans: SeatAssignment[] = [
+      { seat: 0, playerId: 'p_host', nickname: 'Alice', avatar: 'p1', isBot: false, isHost: true, connected: true },
+      { seat: 1, playerId: 'p_bob', nickname: 'Bob', avatar: 'p2', isBot: false, isHost: false, connected: true },
+      { seat: 2, playerId: 'p_carol', nickname: 'Carol', avatar: 'p3', isBot: false, isHost: false, connected: true },
+      { seat: 3, playerId: null, nickname: 'Bot East', avatar: 'b', isBot: true, isHost: false, connected: true }
+    ];
+    expect(pickNextHumanHost(twoHumans, 'p_host', [2])?.playerId).toBe('p_carol');
+    expect(pickNextHumanHost(twoHumans, 'p_host', [])?.playerId).toBe('p_bob');
+  });
+
+  it('hands over host immediately to the ready human (never a bot) when host leaves at HAND_OVER without clicking Ready', () => {
+    const bus = new MockBus();
+    const hostT = new MockTransport('host-peer', bus);
+    const bobT = new MockTransport('bob-peer', bus);
+    const carolT = new MockTransport('carol-peer', bus);
+
+    let bobPromotedCp: MatchCheckpoint | null | undefined;
+    let carolPromotedCp: MatchCheckpoint | null | undefined;
+
+    const host = new HostTableController(
+      hostT,
+      { playerId: 'p_host', nickname: 'Alice', avatar: '👑' },
+      { onLobbyChange: () => {}, onViewChange: () => {}, onEmote: () => {}, onNotice: () => {} },
+      { turnTimerSeconds: 0, redealZeroPointInitialHand: false, allPassAction: 'REDEAL' },
+      null,
+      60_000
+    );
+
+    const bob = new GuestTableController(
+      bobT,
+      { playerId: 'p_bob', nickname: 'Bob', avatar: '🦁' },
+      'tok_bob',
+      {
+        onLobbyChange: () => {},
+        onViewChange: () => {},
+        onEmote: () => {},
+        onNotice: () => {},
+        onBecomeHost: (cp) => {
+          bobPromotedCp = cp;
+        }
+      }
+    );
+
+    const carol = new GuestTableController(
+      carolT,
+      { playerId: 'p_carol', nickname: 'Carol', avatar: '🐯' },
+      'tok_carol',
+      {
+        onLobbyChange: () => {},
+        onViewChange: () => {},
+        onEmote: () => {},
+        onNotice: () => {},
+        onBecomeHost: (cp) => {
+          carolPromotedCp = cp;
+        }
+      }
+    );
+
+    // Seat 0 = Alice (Host), Seat 1 = Bob, Seat 2 = Carol, Seat 3 = Bot East
+    bus.connect('host-peer', 'bob-peer');
+    bus.connect('host-peer', 'carol-peer');
+    host.startMatch();
+
+    // Force HAND_OVER via all-pass redeal: everyone passes
+    const snap = host.exportSnapshot();
+    const hand = snap.match!.hand!;
+    const handOverState = {
+      ...snap.match!,
+      hand: {
+        ...hand,
+        phase: 'HAND_OVER' as const,
+        outcome: { type: 'REDEAL' as const, reason: 'ALL_PASS' as const, triggeredBySeat: null }
+      }
+    };
+    host.restoreSnapshot({ rules: snap.rules, match: handOverState, hostSeat: 0 });
+
+    // Carol clicks Ready; Alice (Host) does NOT click Ready and leaves immediately!
+    carol.sendReadyNextHand();
+    host.destroy();
+
+    // Carol (the ready human) is promoted IMMEDIATELY; Bob is NOT promoted (no split-brain)
+    expect(carolPromotedCp).toBeDefined();
+    expect(carolPromotedCp).not.toBeNull();
+    expect(bobPromotedCp).toBeUndefined();
+
+    // Carol spins up as the new Host from the checkpoint, keeping her original Seat 2, and deals the next hand
+    const newHostT = new MockTransport('carol-new-host', bus);
+    let newHostLobby: LobbySnapshot | null = null;
+    const newHost = new HostTableController(
+      newHostT,
+      { playerId: 'p_carol', nickname: 'Carol', avatar: '🐯' },
+      {
+        onLobbyChange: (l) => (newHostLobby = l),
+        onViewChange: () => {},
+        onEmote: () => {},
+        onNotice: () => {}
+      },
+      {},
+      carolPromotedCp,
+      60_000
+    );
+
+    expect(newHost.getHostSeat()).toBe(2);
+    expect(newHostLobby!.seats[2].isHost).toBe(true);
+    expect(newHostLobby!.seats[0].isHost).toBe(false);
+    expect(newHostLobby!.seats[0].connected).toBe(false);
+    expect(newHostLobby!.seats[3].isBot).toBe(true);
+    expect(newHostLobby!.seats[3].isHost).toBe(false);
+
+    // New host can immediately deal the next hand
+    newHost.submitHostAction({ type: 'START_HAND' });
+    expect(newHost.exportSnapshot().match?.hand?.phase).toBe('BIDDING');
+
+    newHost.destroy();
+    bob.destroy();
+    carol.destroy();
+  });
+
+  it('deterministically elects only one human after 3s on abrupt host drop (never a bot)', () => {
+    vi.useFakeTimers();
+    try {
+      const bus = new MockBus();
+      const hostT = new MockTransport('host-peer', bus);
+      const bobT = new MockTransport('bob-peer', bus);
+      const carolT = new MockTransport('carol-peer', bus);
+
+      let bobPromoted = false;
+      let carolPromoted = false;
+
+      const host = new HostTableController(
+        hostT,
+        { playerId: 'p_host', nickname: 'Alice', avatar: '👑' },
+        { onLobbyChange: () => {}, onViewChange: () => {}, onEmote: () => {}, onNotice: () => {} },
+        { turnTimerSeconds: 0, redealZeroPointInitialHand: false },
+        null,
+        60_000
+      );
+
+      const bob = new GuestTableController(
+        bobT,
+        { playerId: 'p_bob', nickname: 'Bob', avatar: '🦁' },
+        'tok_bob',
+        {
+          onLobbyChange: () => {},
+          onViewChange: () => {},
+          onEmote: () => {},
+          onNotice: () => {},
+          onBecomeHost: () => {
+            bobPromoted = true;
+          }
+        }
+      );
+
+      const carol = new GuestTableController(
+        carolT,
+        { playerId: 'p_carol', nickname: 'Carol', avatar: '🐯' },
+        'tok_carol',
+        {
+          onLobbyChange: () => {},
+          onViewChange: () => {},
+          onEmote: () => {},
+          onNotice: () => {},
+          onBecomeHost: () => {
+            carolPromoted = true;
+          }
+        }
+      );
+
+      bus.connect('host-peer', 'bob-peer');
+      bus.connect('host-peer', 'carol-peer');
+      host.startMatch();
+
+      // Host crashes / loses network abruptly WITHOUT sending HOST_HANDOVER or any further LOBBY_UPDATE
+      bobT.triggerLeave('host-peer');
+      carolT.triggerLeave('host-peer');
+
+      vi.advanceTimersByTime(3100);
+
+      // Lowest-seat connected human (Bob, seat 1) is promoted; Carol (seat 2) waits to reconnect
+      expect(bobPromoted).toBe(true);
+      expect(carolPromoted).toBe(false);
+
+      host.destroy();
+      bob.destroy();
+      carol.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pauses turn timer during mid-game seat-join vote, resumes on unanimous approval, and gives new player immediate control', () => {
+    vi.useFakeTimers();
+    try {
+      const bus = new MockBus();
+      const hostT = new MockTransport('host-peer', bus);
+      const bobT = new MockTransport('bob-peer', bus);
+      const daveT = new MockTransport('dave-peer', bus);
+
+      let hostDeadline: number | null = null;
+      let hostVoteReq: PendingSeatJoinRequest | null = null;
+      let bobVoteReq: PendingSeatJoinRequest | null = null;
+      let davePrompt: Extract<WireMessage, { type: 'MID_GAME_JOIN_PROMPT' }> | null = null;
+      let daveView: PlayerView | null = null;
+      let timeoutNotices = 0;
+
+      const host = new HostTableController(
+        hostT,
+        { playerId: 'p_host', nickname: 'Alice', avatar: '👑' },
+        {
+          onLobbyChange: () => {},
+          onViewChange: (_v, _ev, dl) => {
+            hostDeadline = dl;
+          },
+          onEmote: () => {},
+          onNotice: (m) => {
+            if (m.includes('timed out')) timeoutNotices++;
+          },
+          onSeatJoinRequest: (r) => {
+            hostVoteReq = r;
+          }
+        },
+        { turnTimerSeconds: 20, redealZeroPointInitialHand: false, direction: 'CW' },
+        null,
+        60_000
+      );
+
+      const bob = new GuestTableController(
+        bobT,
+        { playerId: 'p_bob', nickname: 'Bob', avatar: '🦁' },
+        'tok_bob',
+        {
+          onLobbyChange: () => {},
+          onViewChange: () => {},
+          onEmote: () => {},
+          onNotice: () => {},
+          onSeatJoinRequest: (r) => {
+            bobVoteReq = r;
+          }
+        }
+      );
+
+      // Seat 0 = Alice (Host), Seat 1 = Bob (first bidder in CW!). Seats 2 & 3 are Bots.
+      bus.connect('host-peer', 'bob-peer');
+      host.startMatch();
+      expect(hostDeadline).not.toBeNull();
+
+      // Advance 17s -> only 3s left on Bob's turn timer!
+      vi.advanceTimersByTime(17_000);
+      expect(timeoutNotices).toBe(0);
+
+      // New player Dave joins mid-game
+      const dave = new GuestTableController(
+        daveT,
+        { playerId: 'p_dave', nickname: 'Dave', avatar: '🦅' },
+        'tok_dave',
+        {
+          onLobbyChange: () => {},
+          onViewChange: (v) => {
+            daveView = v;
+          },
+          onEmote: () => {},
+          onNotice: () => {},
+          onMidGameJoinPrompt: (p) => {
+            davePrompt = p;
+          }
+        }
+      );
+      bus.connect('host-peer', 'dave-peer');
+
+      expect(davePrompt).not.toBeNull();
+      expect(davePrompt!.canAutoRejoinSeat).toBeNull();
+      expect(davePrompt!.availableSeats.map((s) => s.seat)).toEqual([2, 3]);
+
+      // Dave requests Seat 2 -> turn timer MUST pause immediately!
+      dave.confirmMidGameJoin(2);
+      expect(hostDeadline).toBeNull();
+      expect(hostVoteReq).not.toBeNull();
+      const activeBobReq = bobVoteReq as PendingSeatJoinRequest | null;
+      expect(activeBobReq?.requestId).toBe(hostVoteReq!.requestId);
+
+      // Advance 10s while players decide (far past the 3s that were left!) -> NO timeout!
+      vi.advanceTimersByTime(10_000);
+      expect(timeoutNotices).toBe(0);
+
+      // Alice approves -> still waiting for Bob (unanimous!)
+      host.voteSeatJoinRequest(hostVoteReq!.requestId, true);
+      expect(hostVoteReq).not.toBeNull();
+      expect(dave.getAssignedSeat()).toBeNull();
+
+      // Bob approves -> Dave immediately takes Seat 2 & gets cards, vote clears, timer resumes with ~3s left!
+      bob.voteSeatJoinRequest(bobVoteReq!.requestId, true);
+      expect(hostVoteReq).toBeNull();
+      expect(dave.getAssignedSeat()).toBe(2);
+      expect(daveView).not.toBeNull();
+      expect(daveView!.seat).toBe(2);
+      expect(hostDeadline).not.toBeNull();
+
+      // Advance 2s -> still no timeout; advance 1.5s more -> Bob's resumed ~3s timer now fires!
+      vi.advanceTimersByTime(2000);
+      expect(timeoutNotices).toBe(0);
+      vi.advanceTimersByTime(1500);
+      expect(timeoutNotices).toBe(1);
+
+      host.destroy();
+      bob.destroy();
+      dave.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('requires displaced returning player to request another bot seat once their old seat is taken by a new player', () => {
+    const bus = new MockBus();
+    const hostT = new MockTransport('host-peer', bus);
+    const bobT = new MockTransport('bob-peer', bus);
+    const daveT = new MockTransport('dave-peer', bus);
+
+    let hostVoteReq: PendingSeatJoinRequest | null = null;
+    let davePrompt: Extract<WireMessage, { type: 'MID_GAME_JOIN_PROMPT' }> | null = null;
+    let bobReturnPrompt: Extract<WireMessage, { type: 'MID_GAME_JOIN_PROMPT' }> | null = null;
+
+    const host = new HostTableController(
+      hostT,
+      { playerId: 'p_host', nickname: 'Alice', avatar: '👑' },
+      {
+        onLobbyChange: () => {},
+        onViewChange: () => {},
+        onEmote: () => {},
+        onNotice: () => {},
+        onSeatJoinRequest: (r) => {
+          hostVoteReq = r;
+        }
+      },
+      { turnTimerSeconds: 0, redealZeroPointInitialHand: false },
+      null,
+      60_000
+    );
+
+    const bob = new GuestTableController(
+      bobT,
+      { playerId: 'p_bob', nickname: 'Bob', avatar: '🦁' },
+      'tok_bob',
+      { onLobbyChange: () => {}, onViewChange: () => {}, onEmote: () => {}, onNotice: () => {} }
+    );
+
+    bus.connect('host-peer', 'bob-peer');
+    host.startMatch();
+
+    // Bob (Seat 1) disconnects -> Bot covers Seat 1
+    bus.disconnect('host-peer', 'bob-peer');
+
+    // Dave joins and requests Bob's disconnected Seat 1 -> Alice approves -> Seat 1 now belongs to Dave!
+    const dave = new GuestTableController(
+      daveT,
+      { playerId: 'p_dave', nickname: 'Dave', avatar: '🦅' },
+      'tok_dave',
+      {
+        onLobbyChange: () => {},
+        onViewChange: () => {},
+        onEmote: () => {},
+        onNotice: () => {},
+        onMidGameJoinPrompt: (p) => {
+          davePrompt = p;
+        }
+      }
+    );
+    bus.connect('host-peer', 'dave-peer');
+    expect(davePrompt!.availableSeats.some((s) => s.seat === 1 && s.wasPlayerNickname === 'Bob')).toBe(true);
+
+    dave.confirmMidGameJoin(1);
+    host.voteSeatJoinRequest(hostVoteReq!.requestId, true);
+    expect(dave.getAssignedSeat()).toBe(1);
+
+    // Now Bob returns -> Seat 1 is owned by Dave, so Bob CANNOT auto-rejoin Seat 1 and must request Seat 2 or 3!
+    const bobT2 = new MockTransport('bob-peer-2', bus);
+    const bobReturn = new GuestTableController(
+      bobT2,
+      { playerId: 'p_bob', nickname: 'Bob', avatar: '🦁' },
+      'tok_bob',
+      {
+        onLobbyChange: () => {},
+        onViewChange: () => {},
+        onEmote: () => {},
+        onNotice: () => {},
+        onMidGameJoinPrompt: (p) => {
+          bobReturnPrompt = p;
+        }
+      }
+    );
+    bus.connect('host-peer', 'bob-peer-2');
+    expect(bobReturnPrompt).not.toBeNull();
+    expect(bobReturnPrompt!.canAutoRejoinSeat).toBeNull();
+    expect(bobReturnPrompt!.availableSeats.map((s) => s.seat)).toEqual([2, 3]);
+
+    host.destroy();
+    bob.destroy();
+    dave.destroy();
+    bobReturn.destroy();
+  });
+
+  it('rejects mid-game seat join cleanly on Decline and resumes turn timer', () => {
+    const bus = new MockBus();
+    const hostT = new MockTransport('host-peer', bus);
+    const daveT = new MockTransport('dave-peer', bus);
+
+    let hostVoteReq: PendingSeatJoinRequest | null = null;
+    let daveNotice = '';
+
+    const host = new HostTableController(
+      hostT,
+      { playerId: 'p_host', nickname: 'Alice', avatar: '👑' },
+      {
+        onLobbyChange: () => {},
+        onViewChange: () => {},
+        onEmote: () => {},
+        onNotice: () => {},
+        onSeatJoinRequest: (r) => {
+          hostVoteReq = r;
+        }
+      },
+      { turnTimerSeconds: 0, redealZeroPointInitialHand: false },
+      null,
+      60_000
+    );
+    host.startMatch();
+
+    const dave = new GuestTableController(
+      daveT,
+      { playerId: 'p_dave', nickname: 'Dave', avatar: '🦅' },
+      'tok_dave',
+      {
+        onLobbyChange: () => {},
+        onViewChange: () => {},
+        onEmote: () => {},
+        onNotice: (m) => {
+          daveNotice = m;
+        },
+        onMidGameJoinPrompt: (p) => {
+          dave.confirmMidGameJoin(p.availableSeats[0]!.seat);
+        }
+      }
+    );
+    bus.connect('host-peer', 'dave-peer');
+    expect(hostVoteReq).not.toBeNull();
+
+    host.voteSeatJoinRequest(hostVoteReq!.requestId, false);
+    expect(hostVoteReq).toBeNull();
+    expect(dave.getAssignedSeat()).toBeNull();
+    expect(daveNotice).toContain('declined');
+
+    host.destroy();
+    dave.destroy();
   });
 });

@@ -12,10 +12,11 @@ import {
 } from '@twenty9/engine';
 import type { LobbySnapshot, PresetEmoteId } from '@twenty9/protocol';
 import type { ThemeManifest } from '@twenty9/themes';
-import type { VoiceState } from '@twenty9/net';
+import type { SavedFriend, VoiceState } from '@twenty9/net';
 import { STRINGS, suitSymbol, type Lang } from '../i18n.js';
 import { PortraitAvatar } from './Avatars.js';
 import { CardView, getSuitColor } from './CardView.js';
+import type { FriendStatusView } from './Modals.js';
 import { ShuffleDeck } from './ShuffleDeck.js';
 import {
   IconBell,
@@ -50,6 +51,10 @@ interface TableViewProps {
   eventSeq: number;
   voiceState: VoiceState;
   hostLost: boolean;
+  votePaused?: boolean;
+  friends?: readonly SavedFriend[];
+  friendPresence?: Record<string, FriendStatusView>;
+  onInviteFriend?: (friend: SavedFriend) => void;
   onAction: (action: GameAction) => void;
   onEmote: (emote: PresetEmoteId) => void;
   onToggleSound: () => void;
@@ -104,6 +109,10 @@ export function TableView({
   eventSeq,
   voiceState,
   hostLost,
+  votePaused = false,
+  friends = [],
+  friendPresence = {},
+  onInviteFriend,
   onAction,
   onEmote,
   onToggleSound,
@@ -122,6 +131,7 @@ export function TableView({
   const [showRoomInfo, setShowRoomInfo] = useState(false);
   const [roomQrUrl, setRoomQrUrl] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [invitedInGame, setInvitedInGame] = useState<Record<string, boolean>>({});
   const [showEmotes, setShowEmotes] = useState(false);
 
   useEffect(() => {
@@ -484,7 +494,14 @@ export function TableView({
         </div>
 
         <div class="seat-label">
-          <span class="seat-nick">{info.nickname}</span>
+          <span class="seat-nick">
+            {info.nickname}
+            {info.isHost && lobby.roomCode !== 'BOT-TABLE' && (
+              <span class="host-crown-badge" title="Room Host">
+                <IconCrown size={10} /> Host
+              </span>
+            )}
+          </span>
           {isPartner && <span class="seat-sub">partner</span>}
 
           {/* During BIDDING: persistent badge showing every player's bid or pass */}
@@ -542,7 +559,11 @@ export function TableView({
             <span class="need-text tabular">{needLine}</span>
           </div>
           <div class="k-timer-slot">
-            {secondsLeft !== null && <span class="k-timer tabular">{secondsLeft}s</span>}
+            {votePaused ? (
+              <span class="k-timer tabular paused">Paused</span>
+            ) : (
+              secondsLeft !== null && <span class="k-timer tabular">{secondsLeft}s</span>
+            )}
           </div>
           <div class="k-bar">
             <i style={{ transform: `scaleX(${progressRatio})` }} />
@@ -936,7 +957,14 @@ export function TableView({
           )}
 
           <div class="self-meta">
-            <span class="seat-nick">{myInfo.nickname}</span>
+            <span class="seat-nick">
+              {myInfo.nickname}
+              {isHost && lobby.roomCode !== 'BOT-TABLE' && (
+                <span class="host-crown-badge" title="You are the Room Host">
+                  <IconCrown size={10} /> Host
+                </span>
+              )}
+            </span>
             {hand.phase === 'BIDDING' && myBid !== undefined ? (
               <span class={`seat-bid-pill ${myBid === 'PASS' ? 'pass-pill' : ''}`}>
                 {myBid === 'PASS' ? 'Passed' : `Bid ${myBid}`}
@@ -1156,6 +1184,53 @@ export function TableView({
                 Copy Link
               </button>
             </div>
+
+            {onInviteFriend && friends.length > 0 && (() => {
+              const onlineFriends = friends.filter((f) =>
+                Boolean((friendPresence[f.playerId] ?? friendPresence[f.pairSecret])?.online)
+              );
+              return (
+                <div class="col" style={{ width: '100%', gap: '0.45rem', marginTop: '0.25rem' }}>
+                  <div class="row-between">
+                    <span class="field-label">Invite Online Friends</span>
+                    <span class="hud-pill accent">{onlineFriends.length} Online</span>
+                  </div>
+                  {onlineFriends.length === 0 ? (
+                    <span class="muted" style={{ fontSize: '0.78rem' }}>
+                      No friends online right now — share the code or link above.
+                    </span>
+                  ) : (
+                    <div class="lobby-invite-list">
+                      {onlineFriends.map((f) => {
+                        const sent = Boolean(invitedInGame[f.playerId]);
+                        return (
+                          <div key={f.playerId} class="lobby-invite-row online">
+                            <div class="row" style={{ gap: '0.5rem', minWidth: 0 }}>
+                              <PortraitAvatar avatarKey={f.avatar} seedIndex={1} size={30} />
+                              <strong class="friend-name" style={{ fontSize: '0.84rem' }}>{f.nickname}</strong>
+                            </div>
+                            <button
+                              type="button"
+                              class={`btn btn-sm ${sent ? '' : 'btn-primary'}`}
+                              disabled={sent}
+                              onClick={() => {
+                                onInviteFriend(f);
+                                setInvitedInGame((prev) => ({ ...prev, [f.playerId]: true }));
+                                setTimeout(() => {
+                                  setInvitedInGame((prev) => ({ ...prev, [f.playerId]: false }));
+                                }, 4000);
+                              }}
+                            >
+                              {sent ? 'Invited ✓' : 'Invite'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

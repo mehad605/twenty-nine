@@ -17,6 +17,8 @@ import {
   isProtocolCompatible,
   type LobbySnapshot,
   type MatchCheckpoint,
+  type MidGameSeatOption,
+  type PendingSeatJoinRequest,
   type PlayerIdentity,
   type PresetEmoteId,
   type SeatAssignment,
@@ -30,6 +32,30 @@ export interface TableControllerListener {
   onEmote(seat: Seat, emote: PresetEmoteId): void;
   onNotice(message: string): void;
   onHostLost?(checkpoint: MatchCheckpoint | null): void;
+  /** Fired on the single deterministically elected human guest to automatically assume host authority. */
+  onBecomeHost?(checkpoint: MatchCheckpoint | null, reason: 'HOST_LEFT' | 'HOST_IDLE' | 'HOST_DROPPED'): void;
+  /** Fired on a joining guest when the match is already in progress so they can confirm rejoin or request a bot seat. */
+  onMidGameJoinPrompt?(prompt: Extract<WireMessage, { type: 'MID_GAME_JOIN_PROMPT' }>): void;
+  /** Fired on all connected human players when a mid-game seat-join approval vote starts, updates, or clears. */
+  onSeatJoinRequest?(request: PendingSeatJoinRequest | null): void;
+}
+
+/**
+ * Deterministically picks the next human player eligible to become host.
+ * Guarantees bots and disconnected players are NEVER promoted to host.
+ * During HAND_OVER, prefers a connected human who is already ready; otherwise lowest seat index.
+ */
+export function pickNextHumanHost(
+  seats: readonly SeatAssignment[],
+  excludedPlayerId: string | null,
+  readySeats: readonly Seat[] = []
+): SeatAssignment | null {
+  const candidates = seats.filter(
+    (s) => !s.isBot && s.connected && s.playerId !== null && s.playerId !== excludedPlayerId
+  );
+  if (candidates.length === 0) return null;
+  const readyCandidate = candidates.find((s) => readySeats.includes(s.seat));
+  return readyCandidate ?? candidates[0]!;
 }
 
 const BOT_NAMES = ['Bot South', 'Bot West', 'Bot North', 'Bot East'];
@@ -59,6 +85,15 @@ export class HostTableController {
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
   private hostIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  private seatRequestTimer: ReturnType<typeof setTimeout> | null = null;
+  private pausedRemainingTurnMs: number | null = null;
+  private pendingJoinPeers = new Map<string, { identity: PlayerIdentity; sessionToken: string }>();
+  private activeSeatRequest: {
+    peerId: string;
+    identity: PlayerIdentity;
+    sessionToken: string;
+    request: PendingSeatJoinRequest;
+  } | null = null;
   private readySeats = new Set<Seat>();
   private turnDeadlineMs: number | null = null;
   private unsubs: (() => void)[] = [];
@@ -277,6 +312,10 @@ export class HostTableController {
     this.markSeatReady(this.getHostSeat());
   }
 
+  voteSeatJoinRequest(requestId: string, approve: boolean): void {
+    this.recordSeatJoinVote(this.hostIdentity.playerId, requestId, approve);
+  }
+
   sendEmote(emote: PresetEmoteId): void {
     const seat = this.getHostSeat();
     this.listener.onEmote(seat, emote);
@@ -284,21 +323,39 @@ export class HostTableController {
   }
 
   destroy(): void {
-    // Immediately hand over host authority to the next connected human player when host leaves
-    const nextHost = this.seats.find((s) => !s.isBot && !s.isHost && s.connected && s.playerId);
-    if (nextHost && this.match) {
+    // Immediately hand over host authority to the next connected human player (NEVER a bot) when host leaves
+    const nextHost = pickNextHumanHost(
+      this.seats,
+      this.hostIdentity.playerId,
+      [...this.readySeats]
+    );
+    let delayTransportClose = false;
+    if (nextHost && nextHost.playerId && this.match) {
       this.broadcastCheckpoint();
       this.transport.broadcast({
         type: 'HOST_HANDOVER',
         nextHostPlayerId: nextHost.playerId,
         reason: 'HOST_LEFT'
       });
+      delayTransportClose = true;
     }
     this.clearTimers();
     this.clearHostIdleTimer();
+    if (this.seatRequestTimer) {
+      clearTimeout(this.seatRequestTimer);
+      this.seatRequestTimer = null;
+    }
+    this.activeSeatRequest = null;
+    this.pendingJoinPeers.clear();
     for (const u of this.unsubs) u();
     this.unsubs = [];
-    this.transport.destroy();
+    if (delayTransportClose) {
+      // Allow WebRTC/MQTT transport a brief window to flush CHECKPOINT & HOST_HANDOVER before closing
+      const t = this.transport;
+      setTimeout(() => t.destroy(), 120);
+    } else {
+      this.transport.destroy();
+    }
   }
 
   private clearTimers(): void {
@@ -336,7 +393,11 @@ export class HostTableController {
       this.hostIdleTimer = setTimeout(() => {
         this.hostIdleTimer = null;
         if (!this.match || this.match.hand?.phase !== 'HAND_OVER') return;
-        const nextHost = this.seats.find((s) => !s.isBot && !s.isHost && s.connected && this.readySeats.has(s.seat));
+        const nextHost = pickNextHumanHost(
+          this.seats,
+          this.hostIdentity.playerId,
+          [...this.readySeats]
+        );
         if (nextHost && nextHost.playerId) {
           this.broadcastCheckpoint();
           this.transport.broadcast({
@@ -355,6 +416,17 @@ export class HostTableController {
       case 'JOIN_REQUEST':
         this.handleJoinRequest(peerId, msg);
         break;
+      case 'MID_GAME_JOIN_CONFIRM':
+        this.handleMidGameJoinConfirm(peerId, msg.targetSeat);
+        break;
+      case 'SEAT_JOIN_VOTE': {
+        const seat = this.peerToSeat.get(peerId);
+        if (seat === undefined) return;
+        const voterId = this.seats[seat].playerId;
+        if (!voterId) return;
+        this.recordSeatJoinVote(voterId, msg.requestId, msg.approve);
+        break;
+      }
       case 'PICK_SEAT':
         this.handlePickSeat(peerId, msg.seat);
         break;
@@ -421,34 +493,23 @@ export class HostTableController {
     if (existingSeat) {
       const savedToken = this.playerTokens.get(msg.identity.playerId);
       if (!savedToken || savedToken === msg.sessionToken) {
-        const oldPeer = this.seatToPeer.get(existingSeat.seat);
-        if (oldPeer && oldPeer !== peerId) {
-          this.peerToSeat.delete(oldPeer);
-        }
-        this.peerToSeat.set(peerId, existingSeat.seat);
-        this.seatToPeer.set(existingSeat.seat, peerId);
-        this.seats[existingSeat.seat] = {
-          ...existingSeat,
-          nickname: msg.identity.nickname,
-          avatar: msg.identity.avatar,
-          connected: true
-        };
-        this.transport.sendToPeer(peerId, {
-          type: 'JOIN_ACCEPTED',
-          protocolVersion: PROTOCOL_VERSION,
-          assignedSeat: existingSeat.seat,
-          lobby: this.getLobby()
-        });
-        this.emitLobby();
-        if (this.match) {
-          this.transport.sendToPeer(peerId, {
-            type: 'STATE_VIEW',
-            view: redactStateForSeat(this.match, existingSeat.seat),
-            recentEvents: [],
-            turnDeadlineMs: this.turnDeadlineMs
+        // If match is already in progress and their seat is disconnected (played by bot),
+        // prompt them cleanly ("Game is already in progress — rejoin your seat?")
+        if (this.match !== null && !existingSeat.connected) {
+          this.pendingJoinPeers.set(peerId, {
+            identity: msg.identity,
+            sessionToken: msg.sessionToken
           });
+          this.transport.sendToPeer(peerId, {
+            type: 'MID_GAME_JOIN_PROMPT',
+            roomCode: this.transport.roomCode,
+            canAutoRejoinSeat: existingSeat.seat,
+            availableSeats: [],
+            lobby: this.getLobby()
+          });
+          return;
         }
-        this.listener.onNotice(`${msg.identity.nickname} rejoined Seat ${existingSeat.seat + 1}.`);
+        this.seatReturningPlayer(peerId, existingSeat.seat, msg.identity);
         return;
       }
     }
@@ -463,7 +524,34 @@ export class HostTableController {
       return;
     }
 
-    // Find an open (bot) seat
+    // If a match is already in progress, any new player (or returning player whose old seat was taken)
+    // must pick an available bot-played seat and request approval from all connected humans.
+    if (this.match !== null) {
+      const availableSeats = this.getAvailableMidGameSeats();
+      if (availableSeats.length === 0) {
+        this.transport.sendToPeer(peerId, {
+          type: 'JOIN_REJECTED',
+          reason: 'ROOM_FULL',
+          hostProtocolVersion: PROTOCOL_VERSION,
+          detail: 'All seats are currently occupied by human players.'
+        });
+        return;
+      }
+      this.pendingJoinPeers.set(peerId, {
+        identity: msg.identity,
+        sessionToken: msg.sessionToken
+      });
+      this.transport.sendToPeer(peerId, {
+        type: 'MID_GAME_JOIN_PROMPT',
+        roomCode: this.transport.roomCode,
+        canAutoRejoinSeat: null,
+        availableSeats,
+        lobby: this.getLobby()
+      });
+      return;
+    }
+
+    // Lobby (pre-match): assign an open (bot) seat immediately
     let openSeat: Seat | null = null;
     if (msg.preferredSeat !== undefined && this.seats[msg.preferredSeat].isBot) {
       openSeat = msg.preferredSeat;
@@ -482,14 +570,75 @@ export class HostTableController {
       return;
     }
 
-    this.playerTokens.set(msg.identity.playerId, msg.sessionToken);
-    this.peerToSeat.set(peerId, openSeat);
-    this.seatToPeer.set(openSeat, peerId);
-    this.seats[openSeat] = {
-      seat: openSeat,
-      playerId: msg.identity.playerId,
-      nickname: msg.identity.nickname,
-      avatar: msg.identity.avatar,
+    this.seatNewPlayer(peerId, openSeat, msg.identity, msg.sessionToken);
+  }
+
+  private getAvailableMidGameSeats(): MidGameSeatOption[] {
+    const opts: MidGameSeatOption[] = [];
+    for (const s of this.seats) {
+      if (s.isHost) continue;
+      if (s.isBot || !s.connected) {
+        opts.push({
+          seat: s.seat,
+          team: (s.seat % 2) as 0 | 1,
+          label: `Seat ${s.seat + 1} · Team ${s.seat % 2 === 0 ? 'A' : 'B'}`,
+          ...(s.isBot ? {} : { wasPlayerNickname: s.nickname })
+        });
+      }
+    }
+    return opts;
+  }
+
+  private seatReturningPlayer(peerId: string, seat: Seat, identity: PlayerIdentity): void {
+    const existingSeat = this.seats[seat];
+    const oldPeer = this.seatToPeer.get(seat);
+    if (oldPeer && oldPeer !== peerId) {
+      this.peerToSeat.delete(oldPeer);
+    }
+    this.peerToSeat.set(peerId, seat);
+    this.seatToPeer.set(seat, peerId);
+    this.seats[seat] = {
+      ...existingSeat,
+      nickname: identity.nickname,
+      avatar: identity.avatar,
+      connected: true
+    };
+    this.transport.sendToPeer(peerId, {
+      type: 'JOIN_ACCEPTED',
+      protocolVersion: PROTOCOL_VERSION,
+      assignedSeat: seat,
+      lobby: this.getLobby()
+    });
+    this.emitLobby();
+    if (this.match) {
+      this.transport.sendToPeer(peerId, {
+        type: 'STATE_VIEW',
+        view: redactStateForSeat(this.match, seat),
+        recentEvents: [],
+        turnDeadlineMs: this.turnDeadlineMs
+      });
+    }
+    this.listener.onNotice(`${identity.nickname} rejoined Seat ${seat + 1}.`);
+  }
+
+  private seatNewPlayer(
+    peerId: string,
+    seat: Seat,
+    identity: PlayerIdentity,
+    sessionToken: string
+  ): void {
+    const prev = this.seats[seat];
+    if (prev.playerId && prev.playerId !== identity.playerId) {
+      this.playerTokens.delete(prev.playerId);
+    }
+    this.playerTokens.set(identity.playerId, sessionToken);
+    this.peerToSeat.set(peerId, seat);
+    this.seatToPeer.set(seat, peerId);
+    this.seats[seat] = {
+      seat,
+      playerId: identity.playerId,
+      nickname: identity.nickname,
+      avatar: identity.avatar,
       isBot: false,
       isHost: false,
       connected: true
@@ -498,17 +647,221 @@ export class HostTableController {
     this.transport.sendToPeer(peerId, {
       type: 'JOIN_ACCEPTED',
       protocolVersion: PROTOCOL_VERSION,
-      assignedSeat: openSeat,
+      assignedSeat: seat,
       lobby: this.getLobby()
     });
     this.emitLobby();
     if (this.match) {
       this.transport.sendToPeer(peerId, {
         type: 'STATE_VIEW',
-        view: redactStateForSeat(this.match, openSeat),
+        view: redactStateForSeat(this.match, seat),
         recentEvents: [],
         turnDeadlineMs: this.turnDeadlineMs
       });
+      this.scheduleTurnAndBots();
+    }
+  }
+
+  private handleMidGameJoinConfirm(peerId: string, targetSeat: Seat): void {
+    const pending = this.pendingJoinPeers.get(peerId);
+    if (!pending) return;
+
+    const target = this.seats[targetSeat];
+    // Case 1: Original returning player reclaiming their own still-bot-covered seat (no vote needed)
+    if (target.playerId === pending.identity.playerId && !target.connected) {
+      this.pendingJoinPeers.delete(peerId);
+      this.seatReturningPlayer(peerId, targetSeat, pending.identity);
+      if (this.match) this.scheduleTurnAndBots();
+      return;
+    }
+
+    // Case 2: New player (or displaced returning player) requesting a bot-played seat -> unanimous vote
+    if (target.isHost || (!target.isBot && target.connected)) {
+      this.transport.sendToPeer(peerId, {
+        type: 'JOIN_REJECTED',
+        reason: 'ROOM_FULL',
+        hostProtocolVersion: PROTOCOL_VERSION,
+        detail: `Seat ${targetSeat + 1} is already taken by another player.`
+      });
+      this.pendingJoinPeers.delete(peerId);
+      return;
+    }
+
+    if (this.activeSeatRequest) {
+      this.transport.sendToPeer(peerId, {
+        type: 'JOIN_REJECTED',
+        reason: 'REJECTED_BY_PLAYERS',
+        hostProtocolVersion: PROTOCOL_VERSION,
+        detail: 'Another join request is currently in progress. Please try again in a few seconds.'
+      });
+      return;
+    }
+
+    const requiredVoterIds = this.seats
+      .filter((s) => !s.isBot && s.connected && s.playerId !== null)
+      .map((s) => s.playerId as string);
+
+    const request: PendingSeatJoinRequest = {
+      requestId: `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      requesterPlayerId: pending.identity.playerId,
+      requesterNickname: pending.identity.nickname,
+      requesterAvatar: pending.identity.avatar,
+      targetSeat,
+      targetTeam: (targetSeat % 2) as 0 | 1,
+      votes: {},
+      requiredVoterIds,
+      expiresAtMs: Date.now() + 20_000
+    };
+
+    this.activeSeatRequest = {
+      peerId,
+      identity: pending.identity,
+      sessionToken: pending.sessionToken,
+      request
+    };
+
+    // Pause turn timer & bot actions while players vote so nobody times out!
+    this.pauseTimersForVote();
+    this.broadcastSeatJoinRequest(request);
+
+    this.seatRequestTimer = setTimeout(() => {
+      this.seatRequestTimer = null;
+      this.resolveSeatJoinRequest(false, 'Join request timed out (20s).');
+    }, 20_000);
+  }
+
+  private recordSeatJoinVote(voterPlayerId: string, requestId: string, approve: boolean): void {
+    if (!this.activeSeatRequest || this.activeSeatRequest.request.requestId !== requestId) return;
+    const req = this.activeSeatRequest.request;
+    if (!req.requiredVoterIds.includes(voterPlayerId)) return;
+
+    const nextVotes: Record<string, 'approve' | 'reject'> = {
+      ...req.votes,
+      [voterPlayerId]: approve ? 'approve' : 'reject'
+    };
+    this.activeSeatRequest = {
+      ...this.activeSeatRequest,
+      request: { ...req, votes: nextVotes }
+    };
+
+    if (!approve) {
+      this.resolveSeatJoinRequest(false, 'Your seat request was declined by the table.');
+      return;
+    }
+
+    const allApproved = req.requiredVoterIds.every((id) => nextVotes[id] === 'approve');
+    if (allApproved) {
+      this.resolveSeatJoinRequest(true);
+      return;
+    }
+
+    this.broadcastSeatJoinRequest(this.activeSeatRequest.request);
+  }
+
+  private resolveSeatJoinRequest(approved: boolean, rejectDetail?: string): void {
+    const active = this.activeSeatRequest;
+    if (!active) return;
+    this.activeSeatRequest = null;
+    if (this.seatRequestTimer) {
+      clearTimeout(this.seatRequestTimer);
+      this.seatRequestTimer = null;
+    }
+    this.pendingJoinPeers.delete(active.peerId);
+    this.broadcastSeatJoinRequest(null);
+
+    if (approved) {
+      this.seatNewPlayer(
+        active.peerId,
+        active.request.targetSeat,
+        active.identity,
+        active.sessionToken
+      );
+      this.listener.onNotice(
+        `${active.identity.nickname} took over Seat ${active.request.targetSeat + 1}!`
+      );
+    } else {
+      this.transport.sendToPeer(active.peerId, {
+        type: 'JOIN_REJECTED',
+        reason: 'REJECTED_BY_PLAYERS',
+        hostProtocolVersion: PROTOCOL_VERSION,
+        detail: rejectDetail ?? 'Your seat request was declined.'
+      });
+      this.listener.onNotice(`Declined ${active.identity.nickname}'s request to join.`);
+    }
+
+    this.resumeTimersAfterVote();
+  }
+
+  private broadcastSeatJoinRequest(request: PendingSeatJoinRequest | null): void {
+    this.listener.onSeatJoinRequest?.(request);
+    this.transport.broadcast({ type: 'SEAT_JOIN_REQUEST', request });
+  }
+
+  private pauseTimersForVote(): void {
+    if (this.turnDeadlineMs !== null) {
+      this.pausedRemainingTurnMs = Math.max(1000, this.turnDeadlineMs - Date.now());
+      this.turnDeadlineMs = null;
+    }
+    this.clearTimers();
+    if (this.match) {
+      // Re-emit views with turnDeadlineMs=null so all clients visibly pause their countdown
+      const hostSeat = this.getHostSeat();
+      this.listener.onViewChange(redactStateForSeat(this.match, hostSeat), [], null);
+      for (const [seat, peerId] of this.seatToPeer.entries()) {
+        this.transport.sendToPeer(peerId, {
+          type: 'STATE_VIEW',
+          view: redactStateForSeat(this.match, seat),
+          recentEvents: [],
+          turnDeadlineMs: null
+        });
+      }
+    }
+  }
+
+  private resumeTimersAfterVote(): void {
+    if (!this.match || !this.match.hand) {
+      this.pausedRemainingTurnMs = null;
+      return;
+    }
+    const phase = this.match.hand.phase;
+    const isInteractive = phase !== 'HAND_OVER' && phase !== 'MATCH_OVER';
+    const remaining = this.pausedRemainingTurnMs;
+    this.pausedRemainingTurnMs = null;
+
+    if (!isInteractive) {
+      this.scheduleTurnAndBots();
+      return;
+    }
+
+    const activeSeat = this.match.hand.turnSeat;
+    const seatInfo = this.seats[activeSeat];
+    if (seatInfo.isBot || !seatInfo.connected) {
+      this.scheduleTurnAndBots();
+      return;
+    }
+
+    if (remaining !== null && this.rules.turnTimerSeconds > 0) {
+      this.turnDeadlineMs = Date.now() + remaining;
+      const hostSeat = this.getHostSeat();
+      this.listener.onViewChange(redactStateForSeat(this.match, hostSeat), [], this.turnDeadlineMs);
+      for (const [seat, peerId] of this.seatToPeer.entries()) {
+        this.transport.sendToPeer(peerId, {
+          type: 'STATE_VIEW',
+          view: redactStateForSeat(this.match, seat),
+          recentEvents: [],
+          turnDeadlineMs: this.turnDeadlineMs
+        });
+      }
+      this.turnTimer = setTimeout(() => {
+        if (!this.match || !this.match.hand) return;
+        const currentSeat = this.match.hand.turnSeat;
+        const view = redactStateForSeat(this.match, currentSeat);
+        const fallback = chooseBotAction(view);
+        this.listener.onNotice(`${this.seats[currentSeat].nickname} timed out — auto-played.`);
+        this.processAction(currentSeat, fallback);
+      }, remaining);
+    } else {
+      this.scheduleTurnAndBots();
     }
   }
 
@@ -536,6 +889,10 @@ export class HostTableController {
   }
 
   private handlePeerLeave(peerId: string): void {
+    this.pendingJoinPeers.delete(peerId);
+    if (this.activeSeatRequest?.peerId === peerId) {
+      this.resolveSeatJoinRequest(false, 'Requester disconnected.');
+    }
     const seat = this.peerToSeat.get(peerId);
     if (seat === undefined) return;
     this.peerToSeat.delete(peerId);
@@ -543,6 +900,24 @@ export class HostTableController {
       this.seatToPeer.delete(seat);
     }
     const existing = this.seats[seat];
+    // If a voter disconnected during an active vote, remove them from required voters and re-check
+    if (this.activeSeatRequest && existing.playerId) {
+      const remaining = this.activeSeatRequest.request.requiredVoterIds.filter(
+        (id) => id !== existing.playerId
+      );
+      this.activeSeatRequest = {
+        ...this.activeSeatRequest,
+        request: { ...this.activeSeatRequest.request, requiredVoterIds: remaining }
+      };
+      if (
+        remaining.length > 0 &&
+        remaining.every((id) => this.activeSeatRequest!.request.votes[id] === 'approve')
+      ) {
+        this.resolveSeatJoinRequest(true);
+      } else {
+        this.broadcastSeatJoinRequest(this.activeSeatRequest.request);
+      }
+    }
     // Keep seat reserved during match so guest can ONLY rejoin their original seat/team, while bot plays immediately
     if (this.match !== null) {
       this.seats[seat] = { ...existing, connected: false };
@@ -638,6 +1013,7 @@ export class HostTableController {
 
   private scheduleTurnAndBots(): void {
     this.clearTimers();
+    if (this.activeSeatRequest !== null) return; // Game timers stay paused during seat-join approval vote
     if (!this.match || this.match.winnerTeam !== null || !this.match.hand) return;
 
     const phase = this.match.hand.phase;
@@ -703,6 +1079,7 @@ export class GuestTableController {
 
   private hostPeerId: string | null = null;
   private assignedSeat: Seat | null = null;
+  private lastLobby: LobbySnapshot | null = null;
   private lastCheckpoint: MatchCheckpoint | null = null;
   private seq = 0;
   private hostLostTimer: ReturnType<typeof setTimeout> | null = null;
@@ -728,13 +1105,40 @@ export class GuestTableController {
       transport.onMessage((peerId, msg) => this.handleMessage(peerId, msg)),
       transport.onPeerLeave((peerId) => {
         if (peerId === this.hostPeerId) {
-          this.listener.onNotice('Host disconnected — waiting 8s before host handover...');
+          this.hostPeerId = null;
+          this.listener.onNotice('Host disconnected — electing new host in 3s...');
           this.hostLostTimer = setTimeout(() => {
-            this.listener.onHostLost?.(this.lastCheckpoint);
-          }, 8000);
+            this.hostLostTimer = null;
+            this.resolveAbruptHostDrop();
+          }, 3000);
         }
       })
     );
+  }
+
+  private resolveAbruptHostDrop(): void {
+    const rawSeats = this.lastLobby?.seats ?? this.lastCheckpoint?.seats ?? [];
+    // Local guest is alive right now even if a stale LOBBY_UPDATE arrived during host flake
+    const seats = rawSeats.map((s) =>
+      s.playerId === this.identity.playerId ? { ...s, connected: true } : s
+    );
+    const oldHostId = this.lastLobby?.hostPlayerId ?? null;
+    const readySeats = this.lastLobby?.readySeats ?? [];
+    const elected = pickNextHumanHost(seats, oldHostId, readySeats);
+    if (elected && elected.playerId === this.identity.playerId) {
+      this.listener.onNotice('You are now the host!');
+      if (this.listener.onBecomeHost) {
+        this.listener.onBecomeHost(this.lastCheckpoint, 'HOST_DROPPED');
+      } else {
+        this.listener.onHostLost?.(this.lastCheckpoint);
+      }
+      return;
+    }
+    if (elected) {
+      this.listener.onNotice(`Host disconnected — reconnecting to new host (${elected.nickname})...`);
+    } else {
+      this.listener.onHostLost?.(this.lastCheckpoint);
+    }
   }
 
   getAssignedSeat(): Seat | null {
@@ -773,6 +1177,23 @@ export class GuestTableController {
     this.transport.sendToPeer(this.hostPeerId, { type: 'READY_NEXT_HAND' });
   }
 
+  confirmMidGameJoin(targetSeat: Seat): void {
+    if (!this.hostPeerId) return;
+    this.transport.sendToPeer(this.hostPeerId, {
+      type: 'MID_GAME_JOIN_CONFIRM',
+      targetSeat
+    });
+  }
+
+  voteSeatJoinRequest(requestId: string, approve: boolean): void {
+    if (!this.hostPeerId) return;
+    this.transport.sendToPeer(this.hostPeerId, {
+      type: 'SEAT_JOIN_VOTE',
+      requestId,
+      approve
+    });
+  }
+
   destroy(): void {
     if (this.hostLostTimer) clearTimeout(this.hostLostTimer);
     for (const u of this.unsubs) u();
@@ -798,13 +1219,29 @@ export class GuestTableController {
         }
         this.hostPeerId = peerId;
         this.assignedSeat = msg.assignedSeat;
+        this.lastLobby = msg.lobby;
         this.listener.onLobbyChange(msg.lobby);
         break;
       case 'JOIN_REJECTED':
         this.listener.onNotice(msg.detail);
         break;
+      case 'MID_GAME_JOIN_PROMPT':
+        this.hostPeerId = peerId;
+        this.lastLobby = msg.lobby;
+        if (this.listener.onMidGameJoinPrompt) {
+          this.listener.onMidGameJoinPrompt(msg);
+        } else if (msg.canAutoRejoinSeat !== null) {
+          this.confirmMidGameJoin(msg.canAutoRejoinSeat);
+        }
+        break;
+      case 'SEAT_JOIN_REQUEST':
+        if (peerId === this.hostPeerId) {
+          this.listener.onSeatJoinRequest?.(msg.request);
+        }
+        break;
       case 'LOBBY_UPDATE':
         if (peerId === this.hostPeerId) {
+          this.lastLobby = msg.lobby;
           this.listener.onLobbyChange(msg.lobby);
         }
         break;
@@ -826,12 +1263,25 @@ export class GuestTableController {
           clearTimeout(this.hostLostTimer);
           this.hostLostTimer = null;
         }
-        this.listener.onNotice(
-          msg.reason === 'HOST_IDLE'
-            ? 'Host was idle — transferring host control...'
-            : 'Host left — transferring host control...'
-        );
-        this.listener.onHostLost?.(this.lastCheckpoint);
+        this.hostPeerId = null;
+        if (msg.nextHostPlayerId === this.identity.playerId) {
+          this.listener.onNotice(
+            msg.reason === 'HOST_IDLE'
+              ? 'Previous host was idle — you are now the host!'
+              : 'Previous host left — you are now the host!'
+          );
+          if (this.listener.onBecomeHost) {
+            this.listener.onBecomeHost(this.lastCheckpoint, msg.reason);
+          } else {
+            this.listener.onHostLost?.(this.lastCheckpoint);
+          }
+        } else {
+          this.listener.onNotice(
+            msg.reason === 'HOST_IDLE'
+              ? 'Host was idle — transferring host to another player...'
+              : 'Host left — transferring host to another player...'
+          );
+        }
         break;
       case 'KICKED':
         this.listener.onNotice(`Removed from table: ${msg.reason}`);

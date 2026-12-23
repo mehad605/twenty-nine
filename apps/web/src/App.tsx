@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import QRCode from 'qrcode';
 import type { GameAction, GameEvent, GameRules, PlayerView, Seat } from '@twenty9/engine';
-import type { LobbySnapshot, MatchCheckpoint, PresetEmoteId } from '@twenty9/protocol';
+import type {
+  LobbySnapshot,
+  MatchCheckpoint,
+  PendingSeatJoinRequest,
+  PresetEmoteId,
+  WireMessage
+} from '@twenty9/protocol';
 import {
   BUILTIN_THEMES,
   CLEAN_CLASSIC_THEME,
@@ -140,6 +146,8 @@ export function App() {
 
   // Active session state
   const [lobby, setLobby] = useState<LobbySnapshot | null>(null);
+  const lobbyRef = useRef(lobby);
+  lobbyRef.current = lobby;
   const [view, setView] = useState<PlayerView | null>(null);
   const [latestEvents, setLatestEvents] = useState<readonly GameEvent[]>([]);
   const [eventSeq, setEventSeq] = useState<number>(0);
@@ -148,6 +156,10 @@ export function App() {
   const [activeEmotes, setActiveEmotes] = useState<Partial<Record<Seat, PresetEmoteId>>>({});
   const [hostLostCheckpoint, setHostLostCheckpoint] = useState<MatchCheckpoint | null>(null);
   const [hostLost, setHostLost] = useState<boolean>(false);
+  const [midGamePrompt, setMidGamePrompt] = useState<Extract<WireMessage, { type: 'MID_GAME_JOIN_PROMPT' }> | null>(null);
+  const [midGameSelectedSeat, setMidGameSelectedSeat] = useState<Seat | null>(null);
+  const [midGameRequesting, setMidGameRequesting] = useState<boolean>(false);
+  const [seatJoinRequest, setSeatJoinRequest] = useState<PendingSeatJoinRequest | null>(null);
   const [incomingInvite, setIncomingInvite] = useState<{
     id?: string;
     fromPlayerId: string;
@@ -496,6 +508,10 @@ export function App() {
     setIsHost(false);
     setHostLost(false);
     setHostLostCheckpoint(null);
+    setMidGamePrompt(null);
+    setMidGameSelectedSeat(null);
+    setMidGameRequesting(false);
+    setSeatJoinRequest(null);
     setActiveEmotes({});
     setNotice('');
     setCreatingTableMsg('');
@@ -523,6 +539,8 @@ export function App() {
   const makeListener = (): TableControllerListener => ({
     onLobbyChange: (nextLobby) => {
       setLobby(nextLobby);
+      setMidGamePrompt(null);
+      setMidGameRequesting(false);
       voiceRef.current?.setAllowedByHost(nextLobby.rules.voiceAllowed);
     },
     onViewChange: (nextView, events, deadline) => {
@@ -548,6 +566,25 @@ export function App() {
     onHostLost: (cp) => {
       setHostLost(true);
       setHostLostCheckpoint(cp);
+    },
+    onBecomeHost: (cp) => {
+      const code = trysteroRef.current?.roomCode ?? lobbyRef.current?.roomCode;
+      if (code && code !== 'BOT-TABLE' && code !== 'OFFLINE-LAN') {
+        void createOnlineTable(cp, code);
+      } else {
+        setHostLost(true);
+        setHostLostCheckpoint(cp);
+      }
+    },
+    onMidGameJoinPrompt: (prompt) => {
+      setMidGamePrompt(prompt);
+      setMidGameRequesting(false);
+      setMidGameSelectedSeat(
+        prompt.canAutoRejoinSeat ?? (prompt.availableSeats[0]?.seat ?? null)
+      );
+    },
+    onSeatJoinRequest: (req) => {
+      setSeatJoinRequest(req);
     }
   });
 
@@ -967,10 +1004,139 @@ export function App() {
     </div>
   ) : null;
 
+  const seatVoteCardNode = seatJoinRequest ? (() => {
+    const myVote = seatJoinRequest.votes[profile.identity.playerId];
+    const approvedCount = Object.values(seatJoinRequest.votes).filter((v) => v === 'approve').length;
+    const totalNeeded = seatJoinRequest.requiredVoterIds.length;
+    const handleVote = (approve: boolean) => {
+      if (isHost) hostCtrlRef.current?.voteSeatJoinRequest(seatJoinRequest.requestId, approve);
+      else guestCtrlRef.current?.voteSeatJoinRequest(seatJoinRequest.requestId, approve);
+    };
+    return (
+      <div class="invite-toast" role="dialog" aria-label="Seat join approval">
+        <div class="row" style={{ gap: '0.65rem', alignItems: 'center' }}>
+          <PortraitAvatar avatarKey={seatJoinRequest.requesterAvatar || 'p2'} seedIndex={2} size={42} />
+          <div class="col" style={{ gap: '0.1rem', minWidth: 0, flex: 1 }}>
+            <strong style={{ fontSize: '0.94rem' }}>
+              {seatJoinRequest.requesterNickname} wants to join
+            </strong>
+            <span class="muted" style={{ fontSize: '0.79rem' }}>
+              Seat {seatJoinRequest.targetSeat + 1} (Team {seatJoinRequest.targetTeam === 0 ? 'A' : 'B'}) · Turn timer paused ({approvedCount}/{totalNeeded} approved)
+            </span>
+          </div>
+        </div>
+        {myVote ? (
+          <div class="notice-bar" style={{ padding: '0.4rem 0.65rem', fontSize: '0.8rem' }}>
+            Approved ✓ — waiting for other players...
+          </div>
+        ) : (
+          <div class="lobby-action-grid cols-2">
+            <button type="button" class="btn btn-sm" onClick={() => handleVote(false)}>
+              Decline
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" onClick={() => handleVote(true)}>
+              Approve
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  })() : null;
+
+  const midGamePromptNode = midGamePrompt ? (
+    <div class="modal-backdrop" style={{ zIndex: 75 }}>
+      <div class="modal-card" onClick={(e) => e.stopPropagation()}>
+        <div class="modal-header">
+          <h3 class="modal-title">Game Already in Progress</h3>
+          <button
+            type="button"
+            class="btn btn-sm btn-ghost"
+            onClick={() => cleanupSession(false)}
+          >
+            <IconClose size={16} />
+          </button>
+        </div>
+
+        {midGamePrompt.canAutoRejoinSeat !== null ? (
+          <div class="col" style={{ gap: '0.75rem' }}>
+            <p class="muted" style={{ margin: 0, fontSize: '0.86rem', lineHeight: 1.5 }}>
+              Table <strong>{midGamePrompt.roomCode}</strong> is currently playing. Your original seat (
+              <strong>Seat {midGamePrompt.canAutoRejoinSeat + 1}</strong>) is being played by a bot — would you like to rejoin?
+            </p>
+            <div class="lobby-action-grid cols-2">
+              <button type="button" class="btn btn-sm" onClick={() => cleanupSession(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                onClick={() => {
+                  setMidGameRequesting(true);
+                  guestCtrlRef.current?.confirmMidGameJoin(midGamePrompt.canAutoRejoinSeat!);
+                }}
+              >
+                Rejoin Seat
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div class="col" style={{ gap: '0.75rem' }}>
+            <p class="muted" style={{ margin: 0, fontSize: '0.84rem', lineHeight: 1.5 }}>
+              Table <strong>{midGamePrompt.roomCode}</strong> is already playing. Pick a bot-played seat to request — all seated players must approve before you join.
+            </p>
+            <div class="col" style={{ gap: '0.45rem' }}>
+              {midGamePrompt.availableSeats.map((opt) => (
+                <button
+                  key={opt.seat}
+                  type="button"
+                  disabled={midGameRequesting}
+                  class={`mode-option-card ${midGameSelectedSeat === opt.seat ? 'primary' : ''}`}
+                  onClick={() => setMidGameSelectedSeat(opt.seat)}
+                >
+                  <div class="row-between" style={{ width: '100%' }}>
+                    <strong>{opt.label}</strong>
+                    <span class="hud-pill accent">
+                      {opt.wasPlayerNickname ? `Bot covering ${opt.wasPlayerNickname}` : 'Bot Seat'}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+            {midGameRequesting ? (
+              <div class="notice-bar">
+                <span class="loading-spinner" aria-hidden="true" />
+                <span>Waiting for players at the table to approve your request...</span>
+              </div>
+            ) : (
+              <div class="lobby-action-grid cols-2">
+                <button type="button" class="btn btn-sm" onClick={() => cleanupSession(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  disabled={midGameSelectedSeat === null}
+                  onClick={() => {
+                    if (midGameSelectedSeat === null) return;
+                    setMidGameRequesting(true);
+                    guestCtrlRef.current?.confirmMidGameJoin(midGameSelectedSeat);
+                  }}
+                >
+                  Request Seat
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  ) : null;
+
   if (lobby && view) {
     return (
       <>
         {inviteToastNode}
+        {seatVoteCardNode}
         <TableView
           lang={prefs.lang}
           lobby={lobby}
@@ -986,6 +1152,10 @@ export function App() {
           eventSeq={eventSeq}
           voiceState={voiceState}
           hostLost={hostLost}
+          votePaused={seatJoinRequest !== null}
+          friends={profile.friends}
+          friendPresence={friendPresence}
+          onInviteFriend={(friend) => void handleInviteFriend(friend)}
           onAction={(a: GameAction) => {
             if (isHost) hostCtrlRef.current?.submitHostAction(a);
             else guestCtrlRef.current?.submitAction(a);
@@ -1078,6 +1248,7 @@ export function App() {
       </header>
 
       {inviteToastNode}
+      {midGamePromptNode}
 
       {notice && (
         <div class="notice-bar">

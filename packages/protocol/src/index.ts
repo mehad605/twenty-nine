@@ -43,6 +43,25 @@ export interface MatchCheckpoint {
   readonly seats: readonly [SeatAssignment, SeatAssignment, SeatAssignment, SeatAssignment];
 }
 
+export interface MidGameSeatOption {
+  readonly seat: Seat;
+  readonly team: 0 | 1;
+  readonly label: string;
+  readonly wasPlayerNickname?: string;
+}
+
+export interface PendingSeatJoinRequest {
+  readonly requestId: string;
+  readonly requesterPlayerId: string;
+  readonly requesterNickname: string;
+  readonly requesterAvatar: string;
+  readonly targetSeat: Seat;
+  readonly targetTeam: 0 | 1;
+  readonly votes: Readonly<Record<string, 'approve' | 'reject'>>;
+  readonly requiredVoterIds: readonly string[];
+  readonly expiresAtMs: number;
+}
+
 export type PresetEmoteId =
   | 'NICE'
   | 'OOPS'
@@ -67,9 +86,29 @@ export type WireMessage =
     }
   | {
       readonly type: 'JOIN_REJECTED';
-      readonly reason: 'VERSION_MISMATCH' | 'ROOM_LOCKED' | 'ROOM_FULL' | 'KICKED';
+      readonly reason: 'VERSION_MISMATCH' | 'ROOM_LOCKED' | 'ROOM_FULL' | 'KICKED' | 'REJECTED_BY_PLAYERS';
       readonly hostProtocolVersion: string;
       readonly detail: string;
+    }
+  | {
+      readonly type: 'MID_GAME_JOIN_PROMPT';
+      readonly roomCode: string;
+      readonly canAutoRejoinSeat: Seat | null;
+      readonly availableSeats: readonly MidGameSeatOption[];
+      readonly lobby: LobbySnapshot;
+    }
+  | {
+      readonly type: 'MID_GAME_JOIN_CONFIRM';
+      readonly targetSeat: Seat;
+    }
+  | {
+      readonly type: 'SEAT_JOIN_REQUEST';
+      readonly request: PendingSeatJoinRequest | null;
+    }
+  | {
+      readonly type: 'SEAT_JOIN_VOTE';
+      readonly requestId: string;
+      readonly approve: boolean;
     }
   | {
       readonly type: 'LOBBY_UPDATE';
@@ -129,6 +168,10 @@ const VALID_TYPES = new Set<WireMessage['type']>([
   'JOIN_REQUEST',
   'JOIN_ACCEPTED',
   'JOIN_REJECTED',
+  'MID_GAME_JOIN_PROMPT',
+  'MID_GAME_JOIN_CONFIRM',
+  'SEAT_JOIN_REQUEST',
+  'SEAT_JOIN_VOTE',
   'LOBBY_UPDATE',
   'PICK_SEAT',
   'ACTION_INTENT',
@@ -201,6 +244,19 @@ export function parseWireMessage(raw: unknown): WireMessage | null {
 
     case 'PICK_SEAT': {
       if (!isSeat(obj.seat)) return null;
+      return obj as unknown as WireMessage;
+    }
+
+    case 'MID_GAME_JOIN_CONFIRM': {
+      if (!isSeat(obj.targetSeat)) return null;
+      return obj as unknown as WireMessage;
+    }
+
+    case 'SEAT_JOIN_VOTE': {
+      if (typeof obj.requestId !== 'string' || obj.requestId.length < 4 || obj.requestId.length > 64) {
+        return null;
+      }
+      if (typeof obj.approve !== 'boolean') return null;
       return obj as unknown as WireMessage;
     }
 

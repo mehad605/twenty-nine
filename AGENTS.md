@@ -16,6 +16,7 @@ Keep this repository consistent, fast, offline-first, and zero-cost to operate. 
 
 ## 3. Do & Don't
 - **Mirror Web & Android:** Put features and UI fixes in `apps/web/src` or `packages/*` so Web and Android stay in sync. Run `cd apps/web && npx cap sync android` after web changes affecting Android.
+- **Test every bug fix and feature:** Every bug fix or new feature MUST include an automated test in `npm run test:ci` verifying the behavior so regressions are caught automatically before shipping.
 - **No paid servers or shipped secrets:** Keep multiplayer serverless (MQTT → Nostr → Torrent via Trystero) and never commit API keys, TURN credentials, or keystore passwords.
 - **Optimize for 2G:** Keep payloads compact, voice constrained to mono 16kHz / 12 kbps Opus, and avoid heavy raster assets or blocking network calls.
 - **Voice must never break gameplay:** Catch all `getUserMedia`, WebAudio, and `<audio>` errors inside `VoiceManager`.

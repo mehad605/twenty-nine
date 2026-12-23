@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.4] - 2026-12-23
+
+### Added
+- **Host Crown Badge & In-Game Friend Invites:** The active room Host now displays a golden `Host` crown badge on their seat, and tapping the top-right QR icon during a match includes an **Invite Online Friends** list for 1-tap mid-game invites.
+- **Mid-Game Seat Join Prompt & Unanimous Approval Vote:** New players joining an active match (or returning players whose old seat was taken) pick an available bot-played seat and send a join request to all connected humans (unanimous approval with 20s timeout). Returning players whose original seat is still bot-covered get a quick **Rejoin Seat** prompt with no vote required.
+- **Turn Timer Pause & Resume During Votes:** The active turn timer automatically pauses while a mid-game seat-join vote is open (preserving exact remaining seconds) and resumes cleanly once the vote resolves.
+
+### Improved & Fixed
+- **Human-Only Deterministic Host Handover:** Fixed host-leave and abrupt-disconnect handover so bots and disconnected players can never become host, ready humans are prioritized immediately at `HAND_OVER` without split-brain, and remaining guests seamlessly reconnect to the newly promoted human host.
+- **Automated Test Enforcement:** Added mandatory test-coverage rule to `AGENTS.md` and 6 new multiplayer session tests (35 total in `npm run test:ci`).
+
 ## [1.3.3] - 2026-12-23
 
 ### Added
