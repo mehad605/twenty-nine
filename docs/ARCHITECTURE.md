@@ -53,7 +53,8 @@ apps/
   - Firebase / Supabase free tiers have connection/bandwidth caps and require shipping project credentials in the client.
 
 ### Local Wi-Fi Play (Android): **Native `NsdManager` + TCP (`LanTablePlugin.java`)**
-- **How it's used:** On Android, **Local Wi-Fi Table** starts an embedded local TCP server and advertises it via Android's `NsdManager` (mDNS/DNS-SD) so other Android phones on the same Wi-Fi or mobile hotspot discover and join in 1 tap—with zero internet.
+- **How it's used:** On Android, **Local Wi-Fi Table** starts an embedded local TCP server (`TCP_NODELAY`, 5s connect timeout) and advertises it via Android's `NsdManager` (mDNS/DNS-SD `_twenty9._tcp.` with TXT attributes `room` and `host`) so other Android phones on the same Wi-Fi or mobile hotspot discover and join in 1 tap—with zero internet.
+- **Handshake Reliability:** Because `LanTablePlugin.connectToHost()` emits `peerJoined` as soon as the TCP socket connects (before `NativeLanTransport.joinHost()` resolves and `GuestTableController` subscribes), `NativeLanTransport` tracks `connectedPeers` and replays already-connected peers to late `onPeerJoin` subscribers so `JOIN_REQUEST` is guaranteed to fire.
 - **Why Android-only?** Web browsers loaded over `https://` are strictly sandboxed: they cannot send UDP/mDNS discovery packets or connect to unencrypted `ws://192.168.x.x` local IPs (blocked as HTTPS Mixed Content). Keeping Local Wi-Fi Android-only keeps Web clean and honest.
 
 ### Voice Chat: **Isolated WebRTC Audio (Mono 16 kHz / 12 kbps Opus)**

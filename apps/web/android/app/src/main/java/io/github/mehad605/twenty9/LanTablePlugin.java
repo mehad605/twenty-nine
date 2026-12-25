@@ -15,9 +15,11 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.util.Enumeration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -64,6 +66,7 @@ public class LanTablePlugin extends Plugin {
                 while (!srv.isClosed()) {
                     try {
                         Socket sock = srv.accept();
+                        sock.setTcpNoDelay(true);
                         String peerId = "lan_peer_" + (seq++);
                         PrintWriter writer = new PrintWriter(sock.getOutputStream(), true);
                         hostClients.put(peerId, new ClientConn(sock, writer));
@@ -90,9 +93,13 @@ public class LanTablePlugin extends Plugin {
 
             nsdManager = (NsdManager) getContext().getSystemService(Context.NSD_SERVICE);
             NsdServiceInfo info = new NsdServiceInfo();
-            info.setServiceName("T29-" + roomCode + "-" + hostName);
+            String safeRoom = roomCode.replace("|", "");
+            String safeHost = hostName.replace("|", "");
+            info.setServiceName("T29|" + safeRoom + "|" + safeHost);
             info.setServiceType(SERVICE_TYPE);
             info.setPort(port);
+            info.setAttribute("room", safeRoom);
+            info.setAttribute("host", safeHost);
 
             registrationListener = new NsdManager.RegistrationListener() {
                 @Override public void onServiceRegistered(NsdServiceInfo serviceInfo) {}
@@ -122,14 +129,29 @@ public class LanTablePlugin extends Plugin {
             discoveryListener = new NsdManager.DiscoveryListener() {
                 @Override public void onDiscoveryStarted(String regType) {}
                 @Override public void onServiceFound(NsdServiceInfo service) {
-                    if (service.getServiceName() == null || !service.getServiceName().startsWith("T29-")) return;
+                    String sName = service.getServiceName();
+                    if (sName == null || (!sName.startsWith("T29|") && !sName.startsWith("T29-"))) return;
                     nsdManager.resolveService(service, new NsdManager.ResolveListener() {
                         @Override public void onResolveFailed(NsdServiceInfo serviceInfo, int errorCode) {}
                         @Override public void onServiceResolved(NsdServiceInfo resolved) {
                             if (resolved.getHost() == null) return;
-                            String[] parts = resolved.getServiceName().split("-", 3);
-                            String roomCode = parts.length > 1 ? parts[1] : "LAN";
-                            String hostName = parts.length > 2 ? parts[2] : "Host";
+                            String roomCode = "LAN";
+                            String hostName = "Host";
+                            Map<String, byte[]> attrs = resolved.getAttributes();
+                            if (attrs != null && attrs.get("room") != null) {
+                                roomCode = new String(attrs.get("room"), StandardCharsets.UTF_8);
+                                if (attrs.get("host") != null) {
+                                    hostName = new String(attrs.get("host"), StandardCharsets.UTF_8);
+                                }
+                            } else if (resolved.getServiceName().startsWith("T29|")) {
+                                String[] parts = resolved.getServiceName().split("\\|", 3);
+                                if (parts.length > 1) roomCode = parts[1];
+                                if (parts.length > 2) hostName = parts[2];
+                            } else {
+                                String[] parts = resolved.getServiceName().split("-", 3);
+                                if (parts.length > 1) roomCode = parts[1];
+                                if (parts.length > 2) hostName = parts[2];
+                            }
                             notifyListeners("roomDiscovered", new JSObject()
                                 .put("serviceName", resolved.getServiceName())
                                 .put("roomCode", roomCode)
@@ -168,12 +190,16 @@ public class LanTablePlugin extends Plugin {
         disconnectInternal();
 
         executor.execute(() -> {
+            boolean resolved = false;
             try {
-                Socket sock = new Socket(hostIp, port);
+                Socket sock = new Socket();
+                sock.connect(new InetSocketAddress(hostIp, port), 5000);
+                sock.setTcpNoDelay(true);
                 PrintWriter writer = new PrintWriter(sock.getOutputStream(), true);
                 guestSocket = sock;
                 guestWriter = writer;
                 notifyListeners("peerJoined", new JSObject().put("peerId", "lan_host"));
+                resolved = true;
                 call.resolve();
 
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(sock.getInputStream()))) {
@@ -183,10 +209,14 @@ public class LanTablePlugin extends Plugin {
                     }
                 }
             } catch (Exception e) {
-                call.reject("Could not connect to LAN host: " + e.getMessage());
+                if (!resolved) {
+                    call.reject("Could not connect to LAN host: " + e.getMessage());
+                }
             } finally {
                 disconnectInternal();
-                notifyListeners("peerLeft", new JSObject().put("peerId", "lan_host"));
+                if (resolved) {
+                    notifyListeners("peerLeft", new JSObject().put("peerId", "lan_host"));
+                }
             }
         });
     }

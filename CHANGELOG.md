@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.5] - 2026-12-25
+
+### Improved & Fixed
+- **Fixed Android Local Wi-Fi / Hotspot Join Handshake:** Fixed a race condition where `LanTablePlugin.connectToHost()` emitted `peerJoined` before `GuestTableController` subscribed, causing guests to stay on the Home screen after tapping a discovered table. `NativeLanTransport` now tracks and replays `connectedPeers` to late subscribers so `JOIN_REQUEST` always fires cleanly.
+- **Preserved Full Room Codes & Hardened LAN Sockets:** Switched Android mDNS discovery to TXT attributes (`room`/`host`) + `|` delimiter so hyphenated `WORD-XXXX` room codes are never truncated, added 5s connect timeout, `TCP_NODELAY`, and safe error handling in `LanTablePlugin.java`.
+- **Documentation & Automated Tests:** Documented the Android LAN handshake guarantee in `docs/ARCHITECTURE.md` and added end-to-end LAN join + regression tests (`37/37` passing in `npm run test:ci`).
+
 ## [1.3.4] - 2026-12-23
 
 ### Added

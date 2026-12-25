@@ -771,6 +771,7 @@ export function App() {
   const joinAndroidLanRoom = async (room: DiscoveredLanRoom) => {
     cleanupSession();
     const p = ensureIdentity();
+    setCreatingTableMsg(`Connecting to ${room.roomCode}...`);
     try {
       const transport = await NativeLanTransport.joinHost(room);
       initVoice(null, null);
@@ -778,7 +779,10 @@ export function App() {
       guestCtrlRef.current = guest;
       setIsHost(false);
       setModal('none');
+      setCreatingTableMsg('');
+      setNotice(`Connected to ${room.hostName}'s local table (${room.roomCode}).`);
     } catch (err) {
+      setCreatingTableMsg('');
       setOfflineStatus(err instanceof Error ? err.message : String(err));
     }
   };

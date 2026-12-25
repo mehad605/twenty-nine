@@ -45,6 +45,7 @@ export class NativeLanTransport implements GameTransport {
 
   private readonly plugin: NativeLanPlugin;
   private readonly isHost: boolean;
+  private connectedPeers = new Set<string>();
   private messageCbs = new Set<(peerId: string, msg: WireMessage) => void>();
   private joinCbs = new Set<(peerId: string) => void>();
   private leaveCbs = new Set<(peerId: string) => void>();
@@ -96,12 +97,17 @@ export class NativeLanTransport implements GameTransport {
     const t = new NativeLanTransport(plugin, room.roomCode, false);
     await t.attachListeners();
     await plugin.connectToHost({ hostIp: room.hostIp, port: room.port });
+    // Ensure lan_host is recorded even if native peerJoined fired before/during connectToHost resolution
+    if (!t.connectedPeers.has('lan_host')) {
+      t.connectedPeers.add('lan_host');
+      for (const cb of t.joinCbs) cb('lan_host');
+    }
     return t;
   }
 
   private async attachListeners(): Promise<void> {
     const hMsg = await this.plugin.addListener('peerMessage', (data) => {
-      const peerId = String(data.peerId ?? 'host');
+      const peerId = String(data.peerId ?? 'lan_host');
       try {
         const parsed = parseWireMessage(JSON.parse(String(data.payload ?? '')));
         if (!parsed) return;
@@ -111,11 +117,14 @@ export class NativeLanTransport implements GameTransport {
       }
     });
     const hJoin = await this.plugin.addListener('peerJoined', (data) => {
-      const peerId = String(data.peerId ?? 'host');
+      const peerId = String(data.peerId ?? 'lan_host');
+      if (this.connectedPeers.has(peerId)) return;
+      this.connectedPeers.add(peerId);
       for (const cb of this.joinCbs) cb(peerId);
     });
     const hLeave = await this.plugin.addListener('peerLeft', (data) => {
-      const peerId = String(data.peerId ?? 'host');
+      const peerId = String(data.peerId ?? 'lan_host');
+      this.connectedPeers.delete(peerId);
       for (const cb of this.leaveCbs) cb(peerId);
     });
     this.listenerHandles.push(hMsg, hJoin, hLeave);
@@ -136,6 +145,14 @@ export class NativeLanTransport implements GameTransport {
 
   onPeerJoin(cb: (peerId: string) => void): () => void {
     this.joinCbs.add(cb);
+    // Replay already-connected peers so controllers constructed after joinHost() still trigger JOIN_REQUEST
+    for (const peerId of this.connectedPeers) {
+      queueMicrotask(() => {
+        if (this.joinCbs.has(cb) && this.connectedPeers.has(peerId)) {
+          cb(peerId);
+        }
+      });
+    }
     return () => this.joinCbs.delete(cb);
   }
 
@@ -159,6 +176,7 @@ export class NativeLanTransport implements GameTransport {
     } else {
       void this.plugin.disconnect().catch(() => {});
     }
+    this.connectedPeers.clear();
     this.messageCbs.clear();
     this.joinCbs.clear();
     this.leaveCbs.clear();

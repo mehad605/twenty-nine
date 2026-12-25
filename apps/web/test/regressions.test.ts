@@ -97,6 +97,16 @@ describe('Web & Android Critical Regression Guards', () => {
     expect(pluginJava).toContain('!url.startsWith("https://")');
   });
 
+  it('preserves full hyphenated room codes and replayable peerJoined in Android Local Wi-Fi', () => {
+    const pluginJava = read('apps/web/android/app/src/main/java/io/github/mehad605/twenty9/LanTablePlugin.java');
+    const lanTs = read('packages/net/src/lanTransport.ts');
+    expect(pluginJava).toContain('info.setAttribute("room", safeRoom)');
+    expect(pluginJava).toContain('sock.setTcpNoDelay(true)');
+    expect(pluginJava).toContain('new InetSocketAddress(hostIp, port), 5000');
+    expect(lanTs).toContain('private connectedPeers = new Set<string>()');
+    expect(lanTs).toContain('for (const peerId of this.connectedPeers)');
+  });
+
   it('ships universal AI & contributor onboarding guardrails', () => {
     for (const rel of [
       'AGENTS.md',

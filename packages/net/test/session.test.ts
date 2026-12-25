@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   GuestTableController,
   HostTableController,
+  NativeLanTransport,
   pickNextHumanHost,
   type GameTransport,
   type TransportDiagnostics
@@ -655,5 +656,110 @@ describe('Protocol, Themes & Multiplayer Session', () => {
 
     host.destroy();
     dave.destroy();
+  });
+
+  it('NativeLanTransport replays already-connected lan_host so GuestTableController joins after connectToHost resolves', async () => {
+    // Reproduces the exact Android LanTablePlugin timing where connectToHost() fires peerJoined
+    // BEFORE resolving and BEFORE GuestTableController subscribes to onPeerJoin().
+    const hostListeners = new Map<string, Set<(d: Record<string, unknown>) => void>>();
+    const guestListeners = new Map<string, Set<(d: Record<string, unknown>) => void>>();
+
+    const emit = (
+      map: Map<string, Set<(d: Record<string, unknown>) => void>>,
+      ev: string,
+      data: Record<string, unknown>
+    ) => {
+      for (const cb of map.get(ev) ?? []) cb(data);
+    };
+
+    const makePlugin = (
+      myListeners: Map<string, Set<(d: Record<string, unknown>) => void>>,
+      remoteListeners: Map<string, Set<(d: Record<string, unknown>) => void>>,
+      remotePeerId: string
+    ) => ({
+      startHost: async () => ({ port: 41234, hostIp: '192.168.43.10' }),
+      stopHost: async () => {},
+      startDiscovery: async () => {},
+      stopDiscovery: async () => {},
+      connectToHost: async () => {
+        // Native Java emits peerJoined BEFORE resolving connectToHost!
+        emit(myListeners, 'peerJoined', { peerId: 'lan_host' });
+        emit(remoteListeners, 'peerJoined', { peerId: 'lan_peer_1' });
+      },
+      disconnect: async () => {},
+      sendToPeer: async ({ payload }: { peerId: string; payload: string }) => {
+        emit(remoteListeners, 'peerMessage', { peerId: remotePeerId, payload });
+      },
+      broadcast: async ({ payload }: { payload: string }) => {
+        emit(remoteListeners, 'peerMessage', { peerId: remotePeerId, payload });
+      },
+      addListener: async (eventName: string, cb: (d: Record<string, unknown>) => void) => {
+        if (!myListeners.has(eventName)) myListeners.set(eventName, new Set());
+        myListeners.get(eventName)!.add(cb);
+        return { remove: () => myListeners.get(eventName)?.delete(cb) };
+      }
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevCap = g.Capacitor;
+    try {
+      // 1. Host starts LAN table
+      g.Capacitor = {
+        isNativePlatform: () => true,
+        Plugins: { LanTable: makePlugin(hostListeners, guestListeners, 'lan_host') }
+      };
+      const hostTransport = await NativeLanTransport.createHost('ROYAL-7K9M', 'HostPhone');
+      let hostLobby: LobbySnapshot | null = null;
+      const host = new HostTableController(
+        hostTransport,
+        { playerId: 'p_lan_host', nickname: 'HostPhone', avatar: 'p1' },
+        {
+          onLobbyChange: (l) => (hostLobby = l),
+          onViewChange: () => {},
+          onEmote: () => {},
+          onNotice: () => {}
+        }
+      );
+
+      // 2. Guest taps discovered room -> joinHost resolves AFTER peerJoined fired
+      g.Capacitor = {
+        isNativePlatform: () => true,
+        Plugins: { LanTable: makePlugin(guestListeners, hostListeners, 'lan_peer_1') }
+      };
+      const guestTransport = await NativeLanTransport.joinHost({
+        serviceName: 'T29|ROYAL-7K9M|HostPhone',
+        hostName: 'HostPhone',
+        hostIp: '192.168.43.10',
+        port: 41234,
+        roomCode: 'ROYAL-7K9M'
+      });
+
+      let guestLobby: LobbySnapshot | null = null;
+      const guest = new GuestTableController(
+        guestTransport,
+        { playerId: 'p_lan_guest', nickname: 'Brother', avatar: 'p2' },
+        'tok_brother_1234',
+        {
+          onLobbyChange: (l) => (guestLobby = l),
+          onViewChange: () => {},
+          onEmote: () => {},
+          onNotice: () => {}
+        }
+      );
+
+      // Flush microtask replay of connectedPeers -> JOIN_REQUEST -> JOIN_ACCEPTED
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(guest.getAssignedSeat()).toBe(1);
+      expect(hostLobby!.seats[1].nickname).toBe('Brother');
+      expect(guestLobby!.roomCode).toBe('ROYAL-7K9M');
+
+      host.destroy();
+      guest.destroy();
+    } finally {
+      if (prevCap === undefined) delete g.Capacitor;
+      else g.Capacitor = prevCap;
+    }
   });
 });
