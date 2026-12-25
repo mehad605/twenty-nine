@@ -23,7 +23,7 @@ Keep this repository consistent, fast, offline-first, and zero-cost to operate. 
 - **Keep Portrait & Landscape isolated:** Put portrait-only rules in `@media (orientation: portrait)` and landscape-only rules in `@media (orientation: landscape) and (max-height: 540px)` so editing one never breaks the other.
 - **Keep README media fresh & high quality:** Whenever visual UI changes, update `docs/media/home.png`, `docs/media/bidding.png`, `docs/media/gameplay.png`, record a smooth natural-speed `docs/media/gameplay.mp4` (landscape preferred), and generate a high-quality `docs/media/gameplay.gif` from it. Keep both files and use whichever renders best in `README.md`.
 - **UI craft consistency:** Use sleek `1px solid` borders (never dashed/dotted borders), proportional card corner indices (never overlapping `.fc-body`), clear distinct icons, and concise labels (avoid confusing "Offline" jargon for local Wi-Fi play).
-- **Android specifics:** Keep immersive fullscreen (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`), hardware back-button routing (`window.__twenty9HandleBack`), and dark `#090a0e` launch splash in `MainActivity.java` / `styles.xml`.
+- **Android specifics:** Keep immersive fullscreen (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`), hardware back-button routing (`window.__twenty9HandleBack`), dark `#090a0e` launch splash in `MainActivity.java` / `styles.xml`, and `-bin.zip` (not `-all.zip`) in `gradle-wrapper.properties` for faster CI/local Gradle downloads.
 
 ## 4. Pull Requests & Contributions
 - **PRs required:** Contributors must branch off `main` and open a Pull Request—never push directly to `main` (repo owner only).
