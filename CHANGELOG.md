@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.2] - 2026-12-27
+
+### Added
+- **Mutual Friend Requests (Web & Android):** Adding a friend by code or QR now sends a real friend request — both players appear in each other's Friends list immediately once the request is accepted (and mutual requests auto-accept seamlessly).
+- **Notification Bell & Notifications Center:** Added a Bell icon (`🔔`) with a live unread badge count in the top bar on both Web and Android. Incoming friend requests and game table invites persist even while you're offline or away, and tapping the bell opens the **Notifications** modal with 1-tap **Accept / Reject** controls.
+
+### Improved & Fixed
+- **Realtime Mutual Friend Sync:** Subscribed to both outgoing and incoming `friendships` changes in `CloudSyncClient` so both players see each other appear live the moment a request is accepted.
+- **Automated Regression Tests:** Added coverage for mutual friend requests, `respondToFriendRequest`, `refreshFriendRequests`, notification badge, and `NotificationsModal` (**42/42** tests passing in `npm run test:ci`).
+
 ## [1.4.1] - 2026-12-27
 
 ### Added

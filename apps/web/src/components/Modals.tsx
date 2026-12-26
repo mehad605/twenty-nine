@@ -15,6 +15,7 @@ import {
   createFriendCode,
   exportProfileJson,
   importProfileJson,
+  type CloudFriendRequest,
   type CloudUser,
   type PresenceStatus,
   type SavedFriend,
@@ -955,7 +956,9 @@ interface FriendsModalProps {
   profile: StoredProfile;
   friendPresence?: Record<string, FriendStatusView>;
   inRoom?: boolean;
-  onAddFriend: (code: string) => Promise<{ ok: true; friend: SavedFriend } | { ok: false; error: string }>;
+  onAddFriend: (
+    code: string
+  ) => Promise<{ ok: true; friend: SavedFriend; status?: 'pending' | 'accepted' } | { ok: false; error: string }>;
   onRemoveFriend: (friend: SavedFriend) => void;
   onInviteFriend: (friend: SavedFriend) => void;
   onClose: () => void;
@@ -1010,7 +1013,11 @@ export function FriendsModal({
         setMsg(res.error);
       } else {
         setFriendCodeInput('');
-        setMsg(`Added ${res.friend.nickname} to your friends!`);
+        setMsg(
+          res.status === 'pending'
+            ? `Friend request sent to ${res.friend.nickname}!`
+            : `You and ${res.friend.nickname} are now friends!`
+        );
       }
     } finally {
       setAdding(false);
@@ -1203,6 +1210,168 @@ export function FriendsModal({
             onClose={() => setScanningFriendQr(false)}
           />
         )}
+      </div>
+    </div>
+  );
+}
+
+interface NotificationsModalProps {
+  cloudUser: CloudUser | null;
+  friendRequests: readonly CloudFriendRequest[];
+  incomingInvite?: {
+    fromNickname: string;
+    fromAvatar?: string;
+    roomCode: string;
+    roomName?: string;
+  } | null;
+  onRespondFriendRequest: (fromUserId: string, decision: 'accepted' | 'rejected') => Promise<void>;
+  onAcceptInvite?: () => void;
+  onDeclineInvite?: () => void;
+  onOpenProfile?: () => void;
+  onClose: () => void;
+}
+
+export function NotificationsModal({
+  cloudUser,
+  friendRequests,
+  incomingInvite = null,
+  onRespondFriendRequest,
+  onAcceptInvite,
+  onDeclineInvite,
+  onOpenProfile,
+  onClose
+}: NotificationsModalProps) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState('');
+  const totalCount = friendRequests.length + (incomingInvite ? 1 : 0);
+
+  const handleDecision = async (req: CloudFriendRequest, decision: 'accepted' | 'rejected') => {
+    if (busyId) return;
+    setBusyId(req.fromUserId);
+    setStatusMsg('');
+    try {
+      await onRespondFriendRequest(req.fromUserId, decision);
+      setStatusMsg(
+        decision === 'accepted'
+          ? `You and ${req.fromNickname} are now friends!`
+          : `Declined friend request from ${req.fromNickname}.`
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div class="modal-backdrop" onClick={onClose}>
+      <div class="modal-card modal-card-notifs" onClick={(e) => e.stopPropagation()}>
+        <div class="modal-header">
+          <div class="row" style={{ gap: '0.5rem', alignItems: 'center' }}>
+            <h3 class="modal-title">Notifications</h3>
+            {totalCount > 0 && <span class="hud-pill accent">{totalCount}</span>}
+          </div>
+          <button type="button" class="btn btn-sm btn-ghost profile-close-btn" onClick={onClose} aria-label="Close">
+            <IconClose size={15} />
+          </button>
+        </div>
+
+        {!cloudUser && totalCount === 0 ? (
+          <div class="social-empty">
+            <strong>Sign in for Notifications</strong>
+            <span class="muted">
+              Sign in with Google or Email to send and receive mutual friend requests across Web and Android.
+            </span>
+            {onOpenProfile && (
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                style={{ marginTop: '0.35rem', alignSelf: 'center' }}
+                onClick={() => {
+                  onClose();
+                  onOpenProfile();
+                }}
+              >
+                Sign In / My Profile
+              </button>
+            )}
+          </div>
+        ) : totalCount === 0 ? (
+          <div class="social-empty">
+            <strong>All caught up!</strong>
+            <span class="muted">New friend requests and game invites will show up right here.</span>
+          </div>
+        ) : (
+          <div class="notif-list">
+            {incomingInvite && (
+              <div class="notif-card is-invite">
+                <div class="row" style={{ gap: '0.6rem', alignItems: 'center', minWidth: 0 }}>
+                  <PortraitAvatar avatarKey={incomingInvite.fromAvatar || 'p2'} seedIndex={1} size={40} />
+                  <div class="col" style={{ gap: '2px', minWidth: 0 }}>
+                    <strong class="friend-name">{incomingInvite.fromNickname}</strong>
+                    <span class="muted" style={{ fontSize: '0.76rem' }}>
+                      Invited you to table <strong>{incomingInvite.roomCode}</strong>
+                    </span>
+                  </div>
+                </div>
+                <div class="notif-actions">
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    onClick={() => {
+                      onClose();
+                      onAcceptInvite?.();
+                    }}
+                  >
+                    Join
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    onClick={() => onDeclineInvite?.()}
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {friendRequests.map((req, idx) => {
+              const isBusy = busyId === req.fromUserId;
+              return (
+                <div key={req.id} class="notif-card">
+                  <div class="row" style={{ gap: '0.6rem', alignItems: 'center', minWidth: 0 }}>
+                    <PortraitAvatar avatarKey={req.fromAvatar || 'p1'} seedIndex={idx + 1} size={40} />
+                    <div class="col" style={{ gap: '2px', minWidth: 0 }}>
+                      <strong class="friend-name">{req.fromNickname}</strong>
+                      <span class="muted" style={{ fontSize: '0.76rem' }}>
+                        Sent you a friend request{req.fromFriendCode ? ` · ${req.fromFriendCode}` : ''}
+                      </span>
+                    </div>
+                  </div>
+                  <div class="notif-actions">
+                    <button
+                      type="button"
+                      class="btn btn-primary btn-sm"
+                      disabled={isBusy}
+                      onClick={() => void handleDecision(req, 'accepted')}
+                    >
+                      {isBusy ? '...' : 'Accept'}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      disabled={isBusy}
+                      onClick={() => void handleDecision(req, 'rejected')}
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {statusMsg && <div class="notice-bar">{statusMsg}</div>}
       </div>
     </div>
   );

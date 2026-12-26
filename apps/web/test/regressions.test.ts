@@ -336,5 +336,18 @@ describe('Web & Android Critical Regression Guards', () => {
     expect(tableSrc).toContain('const justCompletedTrick =');
     expect(tableSrc).toContain('resolvingTrick ?? justCompletedTrick');
     expect(tableSrc).toContain('clearTrickTimers()');
+
+    // Mutual friend requests + persistent offline-safe Notifications bell modal
+    const cloudSrc = read('packages/net/src/cloud.ts');
+    expect(cloudSrc).toContain("export const FRIEND_REQUEST_ROOM_CODE = '__FRIEND_REQ__'");
+    expect(cloudSrc).toContain('async respondToFriendRequest(');
+    expect(cloudSrc).toContain('async refreshFriendRequests(');
+    expect(cloudSrc).toContain('const mutualLinks = outLinks.filter');
+    expect(appSrc).toContain('top-notif-btn');
+    expect(appSrc).toContain('notif-count-badge');
+    expect(appSrc).toContain('<NotificationsModal');
+    expect(modalsSrc).toContain('export function NotificationsModal(');
+    expect(modalsSrc).toContain('Accept');
+    expect(modalsSrc).toContain('Reject');
   });
 });

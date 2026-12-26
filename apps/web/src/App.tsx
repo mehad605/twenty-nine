@@ -32,6 +32,7 @@ import {
   saveProfile,
   subscribeFriendChannel,
   type CloudActiveSession,
+  type CloudFriendRequest,
   type CloudRoomInvite,
   type CloudUser,
   type DiscoveredLanRoom,
@@ -50,6 +51,7 @@ import { STRINGS, type Lang } from './i18n.js';
 import { LobbyView } from './components/LobbyView.js';
 import {
   FriendsModal,
+  NotificationsModal,
   ProfileModal,
   SettingsModal,
   ThemesModal,
@@ -61,6 +63,7 @@ import { TableView } from './components/TableView.js';
 import { HeroCardFan } from './components/CardView.js';
 import { PortraitAvatar } from './components/Avatars.js';
 import {
+  IconBell,
   IconBook,
   IconBot,
   IconClose,
@@ -162,7 +165,8 @@ export function App() {
 
   const [notice, setNotice] = useState<string>('');
   const [creatingTableMsg, setCreatingTableMsg] = useState<string>('');
-  const [modal, setModal] = useState<'none' | 'tutorial' | 'themes' | 'profile' | 'friends' | 'settings' | 'lan' | 'join'>('none');
+  const [modal, setModal] = useState<'none' | 'tutorial' | 'themes' | 'profile' | 'friends' | 'notifications' | 'settings' | 'lan' | 'join'>('none');
+  const [friendRequests, setFriendRequests] = useState<CloudFriendRequest[]>([]);
   const [showHomeAvatarMenu, setShowHomeAvatarMenu] = useState<boolean>(false);
   const [qrScanTarget, setQrScanTarget] = useState<'none' | 'room' | 'offline-offer'>('none');
   const [p2pPresence, setP2pPresence] = useState<Record<string, FriendStatusView>>({});
@@ -315,6 +319,9 @@ export function App() {
       },
       onFriendsSynced: (cloudFriends) => {
         setProfile((prev) => ({ ...prev, friends: cloudFriends }));
+      },
+      onFriendRequestsChange: (requests) => {
+        setFriendRequests(requests);
       },
       onPresenceChange: (presenceMap) => {
         const next: Record<string, FriendStatusView> = {};
@@ -853,7 +860,7 @@ export function App() {
 
   const handleAddFriend = async (
     rawCode: string
-  ): Promise<{ ok: true; friend: SavedFriend } | { ok: false; error: string }> => {
+  ): Promise<{ ok: true; friend: SavedFriend; status?: 'pending' | 'accepted' } | { ok: false; error: string }> => {
     if (cloudUser && cloudRef.current) {
       return await cloudRef.current.findAndAddFriendByCode(rawCode);
     }
@@ -1340,6 +1347,8 @@ export function App() {
         ? 'in_game'
         : 'online';
 
+  const unreadNotificationsCount = friendRequests.length + (incomingInvite ? 1 : 0);
+
   return (
     <div class="home-shell" onPointerDown={() => preloadCardSfx()}>
       <header class="top-app-bar">
@@ -1377,6 +1386,20 @@ export function App() {
           >
             <span>⚙</span>
             <span class="hide-xs">Settings</span>
+          </button>
+          <button
+            type="button"
+            class={`top-pill-btn top-notif-btn ${unreadNotificationsCount > 0 ? 'has-unread' : ''}`}
+            title={unreadNotificationsCount > 0 ? `${unreadNotificationsCount} pending notification(s)` : 'Notifications'}
+            aria-label={unreadNotificationsCount > 0 ? `Notifications (${unreadNotificationsCount} unread)` : 'Notifications'}
+            onClick={() => setModal('notifications')}
+          >
+            <IconBell size={15} />
+            {unreadNotificationsCount > 0 && (
+              <span class="notif-count-badge">
+                {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -1837,6 +1860,40 @@ export function App() {
           onAddFriend={handleAddFriend}
           onRemoveFriend={handleRemoveFriend}
           onInviteFriend={(friend) => void handleInviteFriend(friend)}
+          onClose={() => setModal('none')}
+        />
+      )}
+
+      {modal === 'notifications' && (
+        <NotificationsModal
+          cloudUser={cloudUser}
+          friendRequests={friendRequests}
+          incomingInvite={incomingInvite}
+          onRespondFriendRequest={async (fromUserId, decision) => {
+            if (!cloudRef.current) return;
+            const res = await cloudRef.current.respondToFriendRequest(fromUserId, decision);
+            if (!res.ok) {
+              setNotice(res.error);
+            }
+          }}
+          onAcceptInvite={() => {
+            if (!incomingInvite) return;
+            const inv = incomingInvite;
+            setIncomingInvite(null);
+            if (inv.source === 'cloud' && inv.id) {
+              void cloudRef.current?.respondToInvite(inv.id, 'accepted');
+            }
+            setRoomInput(inv.roomCode);
+            void joinOnlineTable(inv.roomCode);
+          }}
+          onDeclineInvite={() => {
+            if (!incomingInvite) return;
+            if (incomingInvite.source === 'cloud' && incomingInvite.id) {
+              void cloudRef.current?.respondToInvite(incomingInvite.id, 'rejected');
+            }
+            setIncomingInvite(null);
+          }}
+          onOpenProfile={() => setModal('profile')}
           onClose={() => setModal('none')}
         />
       )}
