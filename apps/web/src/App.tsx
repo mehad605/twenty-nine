@@ -593,6 +593,7 @@ export function App() {
   const makeListener = (): TableControllerListener => ({
     onLobbyChange: (nextLobby) => {
       setLobby(nextLobby);
+      setCreatingTableMsg('');
       setMidGamePrompt(null);
       setMidGameRequesting(false);
       voiceRef.current?.setAllowedByHost(nextLobby.rules.voiceAllowed);
@@ -631,6 +632,7 @@ export function App() {
       }
     },
     onMidGameJoinPrompt: (prompt) => {
+      setCreatingTableMsg('');
       setMidGamePrompt(prompt);
       setMidGameRequesting(false);
       setMidGameSelectedSeat(
@@ -733,6 +735,7 @@ export function App() {
       return;
     }
     setNotice(`Joining ${code}...`);
+    setCreatingTableMsg(`Joining ${code}...`);
     try {
       const transport = await TrysteroTransport.connect(code, { turn: p.customTurn });
       trysteroRef.current = transport;
@@ -745,8 +748,10 @@ export function App() {
       );
       guestCtrlRef.current = guest;
       setIsHost(false);
+      setCreatingTableMsg(`Connected to ${code} · Waiting for host...`);
       setNotice(`Connected to signaling (${transport.getDiagnostics().activeStrategy}). Waiting for host...`);
     } catch (err) {
+      setCreatingTableMsg('');
       setNotice(
         `Could not join room: ${err instanceof Error ? err.message : String(err)}. Check network or configure custom TURN in Profile.`
       );
@@ -1069,9 +1074,11 @@ export function App() {
     };
   }, [qrScanTarget, showHomeAvatarMenu, modal, lobby, view]);
 
-  const mySeat: Seat = isHost
-    ? hostCtrlRef.current?.getHostSeat() ?? 0
-    : guestCtrlRef.current?.getAssignedSeat() ?? 0;
+  const mySeat: Seat =
+    lobby?.seats.find((s) => s.playerId === profile.identity.playerId)?.seat ??
+    (isHost
+      ? hostCtrlRef.current?.getHostSeat() ?? 0
+      : guestCtrlRef.current?.getAssignedSeat() ?? 0);
 
   const inviteToastNode = incomingInvite ? (
     <div class="invite-toast" role="dialog" aria-label="Game invitation">

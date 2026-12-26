@@ -349,5 +349,14 @@ describe('Web & Android Critical Regression Guards', () => {
     expect(modalsSrc).toContain('export function NotificationsModal(');
     expect(modalsSrc).toContain('Accept');
     expect(modalsSrc).toContain('Reject');
+
+    // Invite toast uses theme surface contrast, joining shows spinner, guest seat syncs on LOBBY_UPDATE, side-by-side lobby QR actions, prominent rules chevron
+    const sessionSrc = read('packages/net/src/session.ts');
+    expect(sessionSrc).toContain('this.assignedSeat = mySeatEntry.seat');
+    expect(appSrc).toContain('setCreatingTableMsg(`Joining ${code}...`)');
+    expect(lobbySrc).toContain('lobby-rules-chevron-btn');
+    expect(lobbySrc).toContain('lobby-qr-actions');
+    expect(cssSrc).toContain('.invite-toast {\n  position: fixed;');
+    expect(cssSrc).toContain('background: var(--t-surface);');
   });
 });

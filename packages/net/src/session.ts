@@ -1242,6 +1242,10 @@ export class GuestTableController {
       case 'LOBBY_UPDATE':
         if (peerId === this.hostPeerId) {
           this.lastLobby = msg.lobby;
+          const mySeatEntry = msg.lobby.seats.find((s) => s.playerId === this.identity.playerId);
+          if (mySeatEntry) {
+            this.assignedSeat = mySeatEntry.seat;
+          }
           this.listener.onLobbyChange(msg.lobby);
         }
         break;

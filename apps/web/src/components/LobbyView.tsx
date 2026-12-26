@@ -367,8 +367,10 @@ export function LobbyView({
                   Min {rules.minBid} · {rules.direction} · {rules.turnTimerSeconds === 0 ? 'No Timer' : `${rules.turnTimerSeconds}s`}
                 </span>
               )}
-              <span class="lobby-rules-chevron" aria-hidden="true">
-                {rulesExpanded ? '▾' : '▸'}
+              <span class={`lobby-rules-chevron-btn ${rulesExpanded ? 'is-open' : ''}`} aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
               </span>
             </span>
           </button>
@@ -473,7 +475,7 @@ export function LobbyView({
               <strong class="room-code-text tabular" style={{ fontSize: '1.35rem', letterSpacing: '0.08em' }}>
                 {lobby.roomCode}
               </strong>
-              <div class="row" style={{ gap: '0.5rem' }}>
+              <div class="lobby-qr-actions">
                 <button type="button" class="btn btn-sm" onClick={() => copyText(lobby.roomCode, 'Copied code!')}>
                   <IconCopy size={13} /> {t.copyCode}
                 </button>

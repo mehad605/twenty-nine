@@ -1456,7 +1456,7 @@ button, input, select, textarea {
   font-size: 0.8rem;
 }
 
-/* Floating Incoming Room Invite Card */
+/* Floating Incoming Room Invite Card (high-contrast theme-aware surface) */
 .invite-toast {
   position: fixed;
   top: max(14px, env(safe-area-inset-top));
@@ -1464,17 +1464,20 @@ button, input, select, textarea {
   transform: translateX(-50%);
   width: min(92vw, 400px);
   z-index: 60;
-  background: rgba(16, 18, 26, 0.96);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(240, 192, 56, 0.45);
-  border-radius: 16px;
-  padding: 0.85rem 1rem;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  background: var(--t-surface);
+  color: var(--t-text);
+  border: 2px solid var(--t-table-border);
+  border-radius: 18px;
+  padding: 0.9rem 1rem;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;
   gap: 0.7rem;
   animation: inviteDrop 0.26s cubic-bezier(0.18, 0.9, 0.25, 1) both;
+}
+:root[data-theme-style="arcade-pop"] .invite-toast {
+  border: 2.5px solid #15192B;
+  box-shadow: 0 6px 0 #15192B, 0 18px 42px rgba(0, 0, 0, 0.45);
 }
 @keyframes inviteDrop {
   from { opacity: 0; transform: translate(-50%, -14px) scale(0.98); }
@@ -4188,10 +4191,47 @@ button, input, select, textarea {
   color: var(--t-text-muted);
   white-space: nowrap;
 }
-.lobby-rules-chevron {
-  font-size: 0.95rem;
-  line-height: 1;
-  color: var(--t-text-muted);
+.lobby-rules-chevron-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--t-surface-muted);
+  border: 1.5px solid var(--t-border);
+  color: var(--t-text);
+  flex-shrink: 0;
+  transition: transform 0.2s ease, background-color 0.15s ease;
+}
+:root[data-theme-style="arcade-pop"] .lobby-rules-chevron-btn {
+  background: #FFFDF7;
+  border: 2px solid #15192B;
+  box-shadow: 0 2px 0 #15192B;
+  color: #15192B;
+}
+.lobby-rules-chevron-btn.is-open svg {
+  transform: rotate(180deg);
+}
+.lobby-rules-chevron-btn svg {
+  transition: transform 0.2s ease;
+}
+.lobby-qr-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.45rem;
+  width: 100%;
+}
+.lobby-qr-actions .btn {
+  min-width: 0;
+  width: 100%;
+  border-radius: 10px;
+  padding: 0.36rem 0.42rem;
+  font-size: 0.78rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  white-space: nowrap;
 }
 .k-tool-btn.is-sound-off {
   opacity: 0.68;
