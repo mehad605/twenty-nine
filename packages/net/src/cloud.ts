@@ -668,11 +668,16 @@ export class CloudSyncManager {
       .eq('user_id', this.currentUser.id)
       .maybeSingle<CloudActiveSession>();
     if (data) {
-      // Only resume sessions updated within the last 6 hours
       const ageMs = Date.now() - Date.parse(data.updated_at);
-      if (ageMs < 6 * 60 * 60 * 1000) {
-        this.callbacks.onRemoteSessionChange(data);
+      // Online P2P rooms die when the host closes the app; never auto-rejoin a dead host room
+      // or an online room older than 30 minutes. Bot games carry full snapshots and stay valid 6h.
+      const maxAgeMs = data.mode === 'online' ? 30 * 60 * 1000 : 6 * 60 * 60 * 1000;
+      const isStaleHostRoom = data.mode === 'online' && data.role === 'host';
+      if (isStaleHostRoom || ageMs >= maxAgeMs) {
+        void this.clearActiveSession();
+        return;
       }
+      this.callbacks.onRemoteSessionChange(data);
     }
   }
 

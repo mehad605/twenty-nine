@@ -229,6 +229,7 @@ export function App() {
   const offlineQrRef = useRef<OfflineQrTransport | null>(null);
   const trysteroRef = useRef<TrysteroTransport | null>(null);
   const voiceRef = useRef<VoiceManager | null>(null);
+  const joinTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
 
@@ -542,8 +543,16 @@ export function App() {
     };
   }, [friendSecretsKey]);
 
+  const clearJoinTimeout = () => {
+    if (joinTimeoutRef.current) {
+      clearTimeout(joinTimeoutRef.current);
+      joinTimeoutRef.current = null;
+    }
+  };
+
   const cleanupSession = (clearCloud = false) => {
-    if (clearCloud && cloudUser) {
+    clearJoinTimeout();
+    if (clearCloud) {
       void cloudRef.current?.clearActiveSession();
     }
     hostCtrlRef.current?.destroy();
@@ -592,6 +601,7 @@ export function App() {
 
   const makeListener = (): TableControllerListener => ({
     onLobbyChange: (nextLobby) => {
+      clearJoinTimeout();
       setLobby(nextLobby);
       setCreatingTableMsg('');
       setMidGamePrompt(null);
@@ -632,6 +642,7 @@ export function App() {
       }
     },
     onMidGameJoinPrompt: (prompt) => {
+      clearJoinTimeout();
       setCreatingTableMsg('');
       setMidGamePrompt(prompt);
       setMidGameRequesting(false);
@@ -641,6 +652,10 @@ export function App() {
     },
     onSeatJoinRequest: (req) => {
       setSeatJoinRequest(req);
+    },
+    onJoinRejected: (detail) => {
+      cleanupSession(true);
+      setNotice(detail);
     }
   });
 
@@ -750,6 +765,14 @@ export function App() {
       setIsHost(false);
       setCreatingTableMsg(`Connected to ${code} · Waiting for host...`);
       setNotice(`Connected to signaling (${transport.getDiagnostics().activeStrategy}). Waiting for host...`);
+      clearJoinTimeout();
+      joinTimeoutRef.current = setTimeout(() => {
+        joinTimeoutRef.current = null;
+        if (!lobbyRef.current) {
+          cleanupSession(true);
+          setNotice(`Could not reach host for ${code}. The table may have closed.`);
+        }
+      }, 12_000);
     } catch (err) {
       setCreatingTableMsg('');
       setNotice(
@@ -1018,6 +1041,10 @@ export function App() {
 
   useEffect(() => {
     const onPopState = () => {
+      if (creatingTableMsg) {
+        cleanupSession(true);
+        return;
+      }
       if (qrScanTarget !== 'none') {
         setQrScanTarget('none');
         return;
@@ -1036,12 +1063,16 @@ export function App() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [qrScanTarget, showHomeAvatarMenu, modal, lobby, view]);
+  }, [creatingTableMsg, qrScanTarget, showHomeAvatarMenu, modal, lobby, view]);
 
   // Android hardware back button handler (called by MainActivity.java)
   useEffect(() => {
     const win = window as unknown as { __twenty9HandleBack?: () => boolean };
     win.__twenty9HandleBack = () => {
+      if (creatingTableMsg) {
+        cleanupSession(true);
+        return true;
+      }
       if (qrScanTarget !== 'none') {
         setQrScanTarget('none');
         return true;
@@ -1055,7 +1086,7 @@ export function App() {
         return true;
       }
       if (lobby || view) {
-        cleanupSession();
+        cleanupSession(true);
         return true;
       }
       const now = Date.now();
@@ -1072,7 +1103,7 @@ export function App() {
     return () => {
       delete win.__twenty9HandleBack;
     };
-  }, [qrScanTarget, showHomeAvatarMenu, modal, lobby, view]);
+  }, [creatingTableMsg, qrScanTarget, showHomeAvatarMenu, modal, lobby, view]);
 
   const mySeat: Seat =
     lobby?.seats.find((s) => s.playerId === profile.identity.playerId)?.seat ??
@@ -2056,6 +2087,13 @@ export function App() {
           <div class="loading-pill-card">
             <span class="loading-spinner" aria-hidden="true" />
             <strong>{creatingTableMsg}</strong>
+            <button
+              type="button"
+              class="btn btn-sm loading-cancel-btn"
+              onClick={() => cleanupSession(true)}
+            >
+              Cancel
+            </button>
           </div>
         </div>
       )}

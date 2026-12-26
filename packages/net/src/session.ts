@@ -38,6 +38,8 @@ export interface TableControllerListener {
   onMidGameJoinPrompt?(prompt: Extract<WireMessage, { type: 'MID_GAME_JOIN_PROMPT' }>): void;
   /** Fired on all connected human players when a mid-game seat-join approval vote starts, updates, or clears. */
   onSeatJoinRequest?(request: PendingSeatJoinRequest | null): void;
+  /** Fired on a joining guest when the host explicitly rejects their join request. */
+  onJoinRejected?(detail: string): void;
 }
 
 /**
@@ -1224,6 +1226,7 @@ export class GuestTableController {
         break;
       case 'JOIN_REJECTED':
         this.listener.onNotice(msg.detail);
+        this.listener.onJoinRejected?.(msg.detail);
         break;
       case 'MID_GAME_JOIN_PROMPT':
         this.hostPeerId = peerId;

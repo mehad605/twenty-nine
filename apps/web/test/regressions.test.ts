@@ -358,5 +358,13 @@ describe('Web & Android Critical Regression Guards', () => {
     expect(lobbySrc).toContain('lobby-qr-actions');
     expect(cssSrc).toContain('.invite-toast {\n  position: fixed;');
     expect(cssSrc).toContain('background: var(--t-surface);');
+
+    // Never softlock on stale "Waiting for host..." overlay: Cancel button, 12s timeout, Back dismissal, and stale host-session cleanup
+    expect(appSrc).toContain('loading-cancel-btn');
+    expect(appSrc).toContain('joinTimeoutRef.current = setTimeout(');
+    expect(appSrc).toContain('onJoinRejected: (detail) =>');
+    expect(appSrc).toContain('if (creatingTableMsg) {\n        cleanupSession(true);\n        return true;');
+    expect(cloudSrc).toContain("const isStaleHostRoom = data.mode === 'online' && data.role === 'host'");
+    expect(sessionSrc).toContain('this.listener.onJoinRejected?.(msg.detail)');
   });
 });
