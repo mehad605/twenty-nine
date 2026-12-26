@@ -23,6 +23,7 @@ import {
 import { STRINGS, type Lang } from '../i18n.js';
 import { PORTRAIT_IDS, PortraitAvatar } from './Avatars.js';
 import { CardView } from './CardView.js';
+import { IconClose, IconCopy } from './Icons.js';
 import { processAvatarFile } from '../avatarUpload.js';
 import { QrScannerModal } from './QrScannerModal.js';
 
@@ -443,10 +444,9 @@ export function ProfileModal({
   onClose
 }: ProfileModalProps) {
   const t = STRINGS[lang];
-  const [showAvatarSheet, setShowAvatarSheet] = useState(false);
-  const [showMyQr] = useState(true);
   const [myQrUrl, setMyQrUrl] = useState('');
   const [msg, setMsg] = useState('');
+  const [showEmailForm, setShowEmailForm] = useState(false);
   const [authTab, setAuthTab] = useState<'signin' | 'signup'>('signin');
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
@@ -457,10 +457,8 @@ export function ProfileModal({
   const myFriendCode = cloudFriendCode || createFriendCode(profile);
 
   useEffect(() => {
-    if (showMyQr) {
-      void QRCode.toDataURL(myFriendCode, { width: 164, margin: 1 }).then(setMyQrUrl).catch(() => {});
-    }
-  }, [showMyQr, myFriendCode]);
+    void QRCode.toDataURL(myFriendCode, { width: 184, margin: 1 }).then(setMyQrUrl).catch(() => {});
+  }, [myFriendCode]);
 
   const handleEmailAuth = async (e: Event) => {
     e.preventDefault();
@@ -505,7 +503,6 @@ export function ProfileModal({
       ...profile,
       identity: { ...profile.identity, avatar: res.dataUrl }
     });
-    setShowAvatarSheet(false);
     setMsg(file.type === 'image/gif' ? 'Animated GIF profile picture updated!' : 'Profile picture updated!');
   };
 
@@ -514,105 +511,116 @@ export function ProfileModal({
       <div class="modal-card modal-card-profile" onClick={(e) => e.stopPropagation()}>
         <div class="modal-header">
           <h3 class="modal-title">My Profile</h3>
-          <button type="button" class="btn btn-sm btn-ghost" onClick={onClose}>
-            ✕
+          <button type="button" class="btn btn-sm btn-ghost profile-close-btn" onClick={onClose} aria-label="Close">
+            <IconClose size={15} />
           </button>
         </div>
 
-        {/* Compact Top Identity Strip: Avatar + Inline Name + Avatar Picker Toggle */}
-        <div class="profile-modal-head">
-          <button
-            type="button"
-            class="avatar-tap-ring"
-            onClick={() => setShowAvatarSheet((v) => !v)}
-            title="Tap to change avatar, photo or GIF"
-          >
-            <PortraitAvatar avatarKey={profile.identity.avatar} seedIndex={0} size={58} />
-            <span class="avatar-edit-badge">Edit</span>
-          </button>
-          <div class="col" style={{ flex: 1, gap: '0.35rem', minWidth: 0 }}>
-            <input
-              class="input"
-              maxLength={18}
-              aria-label="Player Name"
-              placeholder={t.nicknamePlaceholder}
-              value={profile.identity.nickname}
-              onInput={(e) =>
-                onUpdateProfile({
-                  ...profile,
-                  identity: { ...profile.identity, nickname: (e.target as HTMLInputElement).value }
-                })
-              }
-            />
-            <div class="row" style={{ gap: '0.4rem' }}>
-              <button type="button" class="btn btn-sm" onClick={() => setShowAvatarSheet((v) => !v)}>
-                {showAvatarSheet ? 'Hide Avatars' : 'Symbols / Photo / GIF'}
-              </button>
+        {/* Section 1: Full-Height Avatar + Name & Upload/Capture + Always-Visible Default Symbols */}
+        <div class="profile-id-section">
+          <div class="profile-modal-head">
+            <button
+              type="button"
+              class="profile-avatar-frame"
+              onClick={() => filePickerRef.current?.click()}
+              title="Upload photo or GIF"
+            >
+              <PortraitAvatar avatarKey={profile.identity.avatar} seedIndex={0} size={84} />
+            </button>
+            <div class="profile-identity-controls">
+              <input
+                class="input profile-name-input"
+                maxLength={18}
+                aria-label="Player Name"
+                placeholder={t.nicknamePlaceholder}
+                value={profile.identity.nickname}
+                onInput={(e) =>
+                  onUpdateProfile({
+                    ...profile,
+                    identity: { ...profile.identity, nickname: (e.target as HTMLInputElement).value }
+                  })
+                }
+              />
+              <div class="profile-photo-actions">
+                <button
+                  type="button"
+                  class="btn btn-sm btn-primary profile-media-btn"
+                  onClick={() => filePickerRef.current?.click()}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="17 8 12 3 7 8" />
+                    <line x1="12" y1="3" x2="12" y2="15" />
+                  </svg>
+                  <span>Upload Photo</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm profile-media-btn"
+                  onClick={() => cameraPickerRef.current?.click()}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                    <circle cx="12" cy="13" r="4" />
+                  </svg>
+                  <span>Capture</span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
 
-        <input
-          ref={filePickerRef}
-          type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif,image/*"
-          hidden
-          onChange={(e) => void handleAvatarFile(e)}
-        />
-        <input
-          ref={cameraPickerRef}
-          type="file"
-          accept="image/*"
-          capture="user"
-          hidden
-          onChange={(e) => void handleAvatarFile(e)}
-        />
+          <input
+            ref={filePickerRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif,image/*"
+            hidden
+            onChange={(e) => void handleAvatarFile(e)}
+          />
+          <input
+            ref={cameraPickerRef}
+            type="file"
+            accept="image/*"
+            capture="user"
+            hidden
+            onChange={(e) => void handleAvatarFile(e)}
+          />
 
-        {showAvatarSheet && (
-          <div class="avatar-popover-sheet col" style={{ gap: '0.45rem' }}>
-            <div class="row" style={{ justifyContent: 'center', gap: '0.45rem' }}>
-              <button type="button" class="btn btn-sm btn-primary" onClick={() => filePickerRef.current?.click()}>
-                Upload Photo / GIF
-              </button>
-              <button type="button" class="btn btn-sm" onClick={() => cameraPickerRef.current?.click()}>
-                Camera
-              </button>
-            </div>
-            <div class="row" style={{ justifyContent: 'center', flexWrap: 'wrap', gap: '0.35rem' }}>
-              {PORTRAIT_IDS.map((pid, idx) => (
+          <div class="profile-emblem-tray" role="radiogroup" aria-label="Default avatars">
+            {PORTRAIT_IDS.map((pid, idx) => {
+              const selected = profile.identity.avatar === pid;
+              return (
                 <button
                   key={pid}
                   type="button"
-                  class={`btn btn-sm ${profile.identity.avatar === pid ? 'btn-primary' : ''}`}
-                  style={{ padding: '2px', borderRadius: '50%' }}
-                  onClick={() => {
+                  role="radio"
+                  aria-checked={selected}
+                  aria-label={`Symbol ${idx + 1}`}
+                  class={`profile-emblem-btn ${selected ? 'active' : ''}`}
+                  onClick={() =>
                     onUpdateProfile({
                       ...profile,
                       identity: { ...profile.identity, avatar: pid }
-                    });
-                    setShowAvatarSheet(false);
-                  }}
+                    })
+                  }
                 >
                   <PortraitAvatar avatarKey={pid} seedIndex={idx} size={34} />
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
-        )}
+        </div>
 
-        {/* Compact 2-Column Body: Friend QR (Left) + Account & Sync (Right) — fits in one viewport without scroll */}
-        <div class="profile-modal-grid">
-          <div class="offline-card col" style={{ alignItems: 'center', gap: '0.45rem', justifyContent: 'center' }}>
-            <span class="field-label">My Friend QR &amp; Code</span>
-            {myQrUrl && (
-              <div class="qr-box" style={{ padding: '0.4rem' }}>
-                <img src={myQrUrl} alt="My Friend QR" width={118} height={118} />
-              </div>
-            )}
-            <div class="friend-code-pill tabular" style={{ fontSize: '0.95rem', padding: '0.28rem 0.68rem' }}>
-              {myFriendCode}
+        {/* Section 2: Compact Friend QR & Code Strip */}
+        <div class="profile-qr-strip">
+          {myQrUrl && (
+            <div class="qr-box profile-qr-frame">
+              <img src={myQrUrl} alt="My Friend QR" width={92} height={92} />
             </div>
-            <div class="lobby-action-grid cols-2" style={{ width: '100%' }}>
+          )}
+          <div class="profile-qr-meta">
+            <span class="profile-section-label">My Friend QR &amp; Code</span>
+            <div class="friend-code-pill tabular profile-qr-code-pill">{myFriendCode}</div>
+            <div class="profile-qr-actions">
               <button
                 type="button"
                 class="btn btn-sm"
@@ -621,7 +629,8 @@ export function ProfileModal({
                   setMsg('Copied your friend code!');
                 }}
               >
-                Copy Code
+                <IconCopy size={13} />
+                <span>Copy Code</span>
               </button>
               <button
                 type="button"
@@ -640,42 +649,43 @@ export function ProfileModal({
               </button>
             </div>
           </div>
+        </div>
 
-          <div class="account-sync-card col" style={{ gap: '0.48rem', justifyContent: 'center' }}>
-            <div class="row-between">
-              <span class="field-label">Account &amp; Sync</span>
-              {cloudUser ? (
-                <span class="sync-badge online">
-                  <span class="online-dot online" /> Synced
-                </span>
-              ) : (
-                <span class="sync-badge">Guest</span>
-              )}
-            </div>
-
+        {/* Section 3: Compact Account & Sync Card */}
+        <div class="account-sync-card profile-sync-strip">
+          <div class="row-between">
+            <span class="profile-section-label">Account &amp; Sync</span>
             {cloudUser ? (
-              <div class="col" style={{ gap: '0.55rem' }}>
-                <strong style={{ fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {cloudUser.email || 'Signed-in Account'}
-                </strong>
-                <span class="muted" style={{ fontSize: '0.75rem', lineHeight: 1.4 }}>
-                  Profile, friends &amp; active games stay synced across Web and Android.
-                </span>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  onClick={() => {
-                    void onSignOut?.().then(() => setMsg('Signed out. Switched to local guest mode.'));
-                  }}
-                >
-                  Sign Out
-                </button>
+              <span class="sync-badge online">
+                <span class="online-dot online" /> Synced
+              </span>
+            ) : (
+              <span class="sync-badge">Guest</span>
+            )}
+          </div>
+
+          {cloudUser ? (
+            <div class="profile-signed-in-row">
+              <div class="profile-signed-in-info">
+                <strong class="profile-signed-in-email">{cloudUser.email || 'Signed-in Account'}</strong>
+                <span class="muted profile-signed-in-sub">Synced across Web &amp; Android</span>
               </div>
-            ) : cloudConfigured ? (
-              <div class="col" style={{ gap: '0.42rem' }}>
+              <button
+                type="button"
+                class="btn btn-sm"
+                onClick={() => {
+                  void onSignOut?.().then(() => setMsg('Signed out. Switched to local guest mode.'));
+                }}
+              >
+                Sign Out
+              </button>
+            </div>
+          ) : cloudConfigured ? (
+            <div class="col" style={{ gap: '0.45rem' }}>
+              <div class="profile-auth-primary-row">
                 <button
                   type="button"
-                  class="btn btn-google"
+                  class="btn btn-google btn-sm"
                   disabled={authBusy}
                   onClick={async () => {
                     if (!onSignInGoogle) return;
@@ -693,57 +703,67 @@ export function ProfileModal({
                     <path fill="#FBBC05" d="M6.3 13.75A6.01 6.01 0 0 1 5.98 12c0-.61.11-1.2.32-1.75V7.61H2.89A9.99 9.99 0 0 0 2 12c0 1.61.39 3.13 1.07 4.39l3.23-2.64z" />
                     <path fill="#4285F4" d="M12 6.05c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.05 3.01 14.74 2 12 2 8.01 2 4.57 4.28 2.89 7.61l3.41 2.64c.8-2.41 3.05-4.2 5.7-4.2z" />
                   </svg>
-                  Continue with Google
+                  <span>Continue with Google</span>
                 </button>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onClick={() => setShowEmailForm((v) => !v)}
+                >
+                  {showEmailForm ? 'Hide Email' : 'Email'}
+                </button>
+              </div>
 
-                <div class="seg-pills" style={{ width: '100%', justifyContent: 'center' }}>
-                  <button
-                    type="button"
-                    class={`seg-pill ${authTab === 'signin' ? 'active' : ''}`}
-                    style={{ flex: 1 }}
-                    onClick={() => setAuthTab('signin')}
-                  >
-                    Sign In
-                  </button>
-                  <button
-                    type="button"
-                    class={`seg-pill ${authTab === 'signup' ? 'active' : ''}`}
-                    style={{ flex: 1 }}
-                    onClick={() => setAuthTab('signup')}
-                  >
-                    Create
-                  </button>
-                </div>
-
-                <form class="col" style={{ gap: '0.36rem' }} onSubmit={handleEmailAuth}>
-                  <input
-                    type="email"
-                    class="input"
-                    placeholder="Email address"
-                    value={emailInput}
-                    onInput={(e) => setEmailInput((e.target as HTMLInputElement).value)}
-                    required
-                  />
-                  <input
-                    type="password"
-                    class="input"
-                    placeholder="Password (6+ chars)"
-                    value={passwordInput}
-                    onInput={(e) => setPasswordInput((e.target as HTMLInputElement).value)}
-                    required
-                    minLength={6}
-                  />
+              {showEmailForm && (
+                <form class="col" style={{ gap: '0.38rem' }} onSubmit={handleEmailAuth}>
+                  <div class="seg-pills" style={{ width: '100%', justifyContent: 'center' }}>
+                    <button
+                      type="button"
+                      class={`seg-pill ${authTab === 'signin' ? 'active' : ''}`}
+                      style={{ flex: 1 }}
+                      onClick={() => setAuthTab('signin')}
+                    >
+                      Sign In
+                    </button>
+                    <button
+                      type="button"
+                      class={`seg-pill ${authTab === 'signup' ? 'active' : ''}`}
+                      style={{ flex: 1 }}
+                      onClick={() => setAuthTab('signup')}
+                    >
+                      Create
+                    </button>
+                  </div>
+                  <div class="profile-email-grid">
+                    <input
+                      type="email"
+                      class="input"
+                      placeholder="Email"
+                      value={emailInput}
+                      onInput={(e) => setEmailInput((e.target as HTMLInputElement).value)}
+                      required
+                    />
+                    <input
+                      type="password"
+                      class="input"
+                      placeholder="Password (6+)"
+                      value={passwordInput}
+                      onInput={(e) => setPasswordInput((e.target as HTMLInputElement).value)}
+                      required
+                      minLength={6}
+                    />
+                  </div>
                   <button type="submit" class="btn btn-primary btn-sm" disabled={authBusy}>
                     {authBusy ? 'Please wait...' : authTab === 'signin' ? 'Sign In & Sync' : 'Create Account'}
                   </button>
                 </form>
-              </div>
-            ) : (
-              <span class="muted" style={{ fontSize: '0.75rem', lineHeight: 1.4 }}>
-                Local guest mode. Configure Supabase in <code>.env</code> for cloud sync.
-              </span>
-            )}
-          </div>
+              )}
+            </div>
+          ) : (
+            <span class="muted" style={{ fontSize: '0.76rem', lineHeight: 1.35 }}>
+              Local guest mode. Configure Supabase in <code>.env</code> for cloud sync.
+            </span>
+          )}
         </div>
 
         {msg && <div class="notice-bar">{msg}</div>}

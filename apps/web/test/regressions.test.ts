@@ -187,4 +187,23 @@ describe('Web & Android Critical Regression Guards', () => {
     expect(appSrc).toContain('window.history.pushState');
     expect(avatarsSrc).toContain('const EMBLEMS');
   });
+
+  it('keeps ProfileModal compact top-to-bottom with always-visible default symbols and Upload Photo / Capture', () => {
+    const modalsSrc = read('apps/web/src/components/Modals.tsx');
+    const cssSrc = read('apps/web/src/styles.css');
+
+    // No hidden avatar sheet toggle — default symbols are always visible
+    expect(modalsSrc).not.toContain('Symbols / Photo / GIF');
+    expect(modalsSrc).not.toContain('Hide Avatars');
+    expect(modalsSrc).toContain('profile-emblem-tray');
+    expect(modalsSrc).toContain('Upload Photo');
+    expect(modalsSrc).toContain('Capture');
+    expect(modalsSrc).toContain('capture="user"');
+
+    // Equal-height avatar + right controls, compact vertical layout, and clean .row-between alignment
+    expect(cssSrc).toContain('.profile-avatar-frame');
+    expect(cssSrc).toContain('.profile-identity-controls');
+    expect(cssSrc).toContain('.row-between {');
+    expect(cssSrc).not.toContain('border: 1px dashed var(--t-table-border)');
+  });
 });
