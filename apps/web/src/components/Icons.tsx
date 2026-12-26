@@ -42,6 +42,17 @@ export function IconWifi({ size = 16, class: cls }: IconProps) {
   );
 }
 
+export function IconRadar({ size = 16, class: cls }: IconProps) {
+  return (
+    <svg {...baseProps(size, cls)}>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="4.5" />
+      <path d="M12 12l6.3-6.3" />
+      <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function IconBook({ size = 16, class: cls }: IconProps) {
   return (
     <svg {...baseProps(size, cls)}>

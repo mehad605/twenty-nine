@@ -2900,13 +2900,22 @@ button, input, select, textarea {
 }
 .friends-card-art {
   position: absolute;
-  right: 10px;
-  bottom: -4px;
-  width: 112px;
-  height: 70px;
+  right: 108px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 118px;
+  height: 74px;
   color: var(--t-text);
   pointer-events: none;
   z-index: 0;
+}
+:root[data-platform="android"] .friends-card-art {
+  right: 8px;
+  top: auto;
+  bottom: -2px;
+  transform: none;
+  width: 102px;
+  height: 64px;
 }
 .home-friends-head {
   display: flex;
@@ -2920,12 +2929,14 @@ button, input, select, textarea {
   flex-shrink: 0;
 }
 .friends-legend-bar {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
   gap: 12px;
-  padding: 5px 10px;
-  border-radius: 10px;
+  padding: 5px 11px;
+  border-radius: 999px;
   background: var(--t-surface-muted);
   border: 1px solid var(--t-border);
 }

@@ -68,6 +68,7 @@ import {
   IconInfo,
   IconPalette,
   IconQr,
+  IconRadar,
   IconUsers,
   IconWifi
 } from './components/Icons.js';
@@ -1621,7 +1622,7 @@ export function App() {
                     <circle cx="67" cy="28" r="3" fill="currentColor" opacity="0.34" />
                     <circle cx="45" cy="42" r="2.5" fill="currentColor" opacity="0.26" />
                   </svg>
-                  <span class="play-tile-icon"><IconWifi size={20} /></span>
+                  <span class="play-tile-icon"><IconRadar size={20} /></span>
                   <strong class="play-tile-title">Join Local</strong>
                   <span class="play-tile-sub">Scan nearby Wi-Fi tables</span>
                 </button>
