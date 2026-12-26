@@ -2,6 +2,12 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_THEMES, CARD_STYLE_OPTIONS, CLEAN_CLASSIC_THEME, DEFAULT_THEME, sanitizeThemeManifest } from '@twenty9/themes';
+import {
+  RIFFLE_CARD_COUNT,
+  RIFFLE_DURATION_MS,
+  computeCardPose,
+  getRifflePhase
+} from '../src/components/ShuffleDeck.js';
 
 const ROOT = resolve(__dirname, '../../..');
 const read = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
@@ -208,5 +214,122 @@ describe('Web & Android Critical Regression Guards', () => {
     // Friend code pill spans 100% width with consistent 10px inner radius matching QR & Copy/Share buttons
     expect(cssSrc).not.toContain('width: 178px;');
     expect(cssSrc).toContain('.home-qr-strip .profile-action-pair .btn {\n  border-radius: 10px;');
+  });
+
+  it('runs authentic 32-card 5-phase tabletop riffle shuffle with curved flex, bridge arch, and bottom-up waterfall', () => {
+    expect(RIFFLE_CARD_COUNT).toBe(32);
+    expect(RIFFLE_DURATION_MS).toBeGreaterThanOrEqual(1500);
+
+    // Phase progression
+    expect(getRifflePhase(0)).toBe('stack');
+    expect(getRifflePhase(200)).toBe('split');
+    expect(getRifflePhase(600)).toBe('riffle');
+    expect(getRifflePhase(1050)).toBe('bridge');
+    expect(getRifflePhase(1380)).toBe('waterfall');
+    expect(getRifflePhase(1750)).toBe('square');
+
+    // Stack: centered deck
+    const stackBottom = computeCardPose(0, 20);
+    const stackTop = computeCardPose(31, 20);
+    expect(stackBottom.x).toBe(0);
+    expect(stackTop.x).toBe(0);
+    expect(stackTop.y).toBeGreaterThan(stackBottom.y);
+
+    // Split: two cleanly separated left/right packets
+    const splitLeft = computeCardPose(0, 355);
+    const splitRight = computeCardPose(1, 355);
+    expect(splitLeft.x).toBeLessThan(-50);
+    expect(splitRight.x).toBeGreaterThan(50);
+
+    // Riffle: waiting upper cards curl inward while bottom cards interleave
+    const riffleBottom = computeCardPose(0, 620);
+    const riffleTop = computeCardPose(31, 620);
+    expect(Math.abs(riffleBottom.x)).toBeLessThan(Math.abs(riffleTop.x));
+    expect(riffleTop.innerCurl).toBeGreaterThan(10);
+
+    // Bridge: cards bow into convex rainbow arch
+    const bridgeMid = computeCardPose(16, 1175);
+    expect(bridgeMid.bridgeAmount).toBeGreaterThan(0.95);
+
+    // Waterfall: bottom card snaps flat to center while top card stays arched above it
+    const wfBottom = computeCardPose(0, 1340);
+    const wfTop = computeCardPose(31, 1340);
+    expect(wfBottom.x).toBe(0);
+    expect(wfBottom.bridgeAmount).toBe(0);
+    expect(wfTop.bridgeAmount).toBe(1);
+    expect(Math.abs(wfTop.x)).toBeGreaterThan(15);
+
+    // Square-up: all cards cleanly aligned at center with zero curvature
+    for (let i = 0; i < RIFFLE_CARD_COUNT; i++) {
+      const endPose = computeCardPose(i, RIFFLE_DURATION_MS);
+      expect(endPose.x).toBe(0);
+      expect(endPose.bridgeAmount).toBe(0);
+      expect(endPose.innerCurl).toBe(0);
+    }
+
+    // Theme-aware wiring & zero-music foley integration
+    const tableSrc = read('apps/web/src/components/TableView.tsx');
+    const shuffleSrc = read('apps/web/src/components/ShuffleDeck.tsx');
+    const cssSrc = read('apps/web/src/styles.css');
+    expect(tableSrc).toContain('theme={theme}');
+    expect(tableSrc).toContain('cardStyle={cardStyle}');
+    expect(shuffleSrc).toContain('playRiffleShuffle(');
+    expect(shuffleSrc).toContain('prefers-reduced-motion: reduce');
+    expect(cssSrc).toContain('.riffle-canvas');
+  });
+
+  it('defaults SFX to off with in-game toggle, persists host rules, aligns toggles, and applies Android layout fixes', () => {
+    const appSrc = read('apps/web/src/App.tsx');
+    const mainSrc = read('apps/web/src/main.tsx');
+    const tableSrc = read('apps/web/src/components/TableView.tsx');
+    const lobbySrc = read('apps/web/src/components/LobbyView.tsx');
+    const cssSrc = read('apps/web/src/styles.css');
+
+    // Sound effects default to OFF until user toggles them on
+    expect(appSrc).toContain('soundOn: false');
+    expect(appSrc).toContain('soundUserSet');
+    expect(tableSrc).toContain('is-sound-on');
+    expect(tableSrc).toContain('is-sound-off');
+
+    // Host rules persist across bot and online/local games
+    expect(appSrc).toContain("const SAVED_RULES_KEY = 'twenty9.savedRules.v1'");
+    expect(appSrc).toContain('loadSavedRules()');
+    expect(appSrc).toContain('saveSavedRules(partial)');
+
+    // Collapsible rules (expanded for host, collapsed for guests)
+    expect(lobbySrc).toContain('useState<boolean>(isHost)');
+    expect(lobbySrc).toContain('lobby-rules-toggle');
+
+    // Centered toggle switch knob on every theme
+    expect(cssSrc).toContain('transform: translate(0, -50%)');
+    expect(cssSrc).toContain('transform: translate(20px, -50%)');
+
+    // Android platform tag & Android-only header/lobby/table/landscape result-card fixes
+    expect(mainSrc).toContain("dataset.platform = isNativeCapacitor ? 'android' : 'web'");
+    expect(cssSrc).toContain(':root[data-platform="android"] .top-app-bar');
+    expect(cssSrc).toContain(':root[data-platform="android"] .lobby-invite-banner');
+    expect(cssSrc).toContain(':root[data-platform="android"] .lobby-teams-col');
+    expect(cssSrc).toContain('max-height: calc(100dvh - 16px)');
+
+    // Android-first compact Home hierarchy (Play CTAs front & center; Profile in top-right icon)
+    expect(cssSrc).toContain(':root[data-platform="android"] .profile-hero-card');
+    expect(cssSrc).toContain(':root[data-platform="android"] .home-hero-banner');
+
+    // Searchable & scrollable Friends list (200+ friends support) + inline Home Friends with Active/In Game/Offline legend & fast BarcodeDetector QR scanner
+    const modalsSrc = read('apps/web/src/components/Modals.tsx');
+    const qrSrc = read('apps/web/src/components/QrScannerModal.tsx');
+    expect(modalsSrc).toContain('friends-search-bar');
+    expect(modalsSrc).toContain('friends-scroll-list');
+    expect(appSrc).toContain('home-friends-list');
+    expect(appSrc).toContain('friends-legend-bar');
+    expect(appSrc).toContain('friend-status-pill');
+    expect(appSrc).toContain('tile-lan-host');
+    expect(appSrc).toContain('tile-lan-join');
+    expect(appSrc).toContain('Join Local Table');
+    expect(qrSrc).toContain('BarcodeDetector');
+    expect(qrSrc).toContain("focusMode: 'continuous'");
+    expect(lobbySrc).toContain('Search friends to invite');
+    expect(cssSrc).toContain('.friends-scroll-list');
+    expect(cssSrc).toContain('.home-friends-list');
   });
 });

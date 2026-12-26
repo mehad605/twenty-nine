@@ -20,8 +20,6 @@ import { CardView, getSuitColor } from './CardView.js';
 import type { FriendStatusView } from './Modals.js';
 import { ShuffleDeck } from './ShuffleDeck.js';
 import {
-  IconBell,
-  IconBellOff,
   IconClose,
   IconCrown,
   IconEye,
@@ -733,12 +731,13 @@ export function TableView({
           </button>
           <button
             type="button"
-            class="k-tool-btn"
+            class={`k-tool-btn ${soundOn ? 'is-sound-on' : 'is-sound-off'}`}
             onClick={onToggleSound}
-            title={t.sound}
-            aria-label={t.sound}
+            title={soundOn ? `${t.sound}: On` : `${t.sound}: Off`}
+            aria-label={soundOn ? `${t.sound}: On` : `${t.sound}: Off`}
+            aria-pressed={soundOn}
           >
-            {soundOn ? <IconBell size={15} /> : <IconBellOff size={15} />}
+            {soundOn ? <IconVolume size={15} /> : <IconVolumeOff size={15} />}
           </button>
           <button
             type="button"
@@ -752,7 +751,14 @@ export function TableView({
         </div>
 
         {/* Center Realistic 3D Riffle Shuffle & Card Distribution Animation */}
-        {shuffling && <ShuffleDeck soundOn={soundOn} onComplete={handleShuffleComplete} />}
+        {shuffling && (
+          <ShuffleDeck
+            soundOn={soundOn}
+            theme={theme}
+            cardStyle={cardStyle}
+            onComplete={handleShuffleComplete}
+          />
+        )}
 
         {redealToast && (
           <div class="redeal-toast" role="status">

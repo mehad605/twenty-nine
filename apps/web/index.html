@@ -3,11 +3,69 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
-    <meta name="theme-color" content="#101218" />
+    <meta name="theme-color" content="#090a0e" />
     <title>Twenty-Nine (29)</title>
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <style>
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: radial-gradient(ellipse 80% 50% at 50% 35%, #1d1b42 0%, #090a0e 75%);
+        color: #fff7e8;
+        font-family: system-ui, -apple-system, sans-serif;
+        transition: opacity 0.24s ease, visibility 0.24s ease;
+      }
+      #boot-splash.is-hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .boot-badge {
+        width: 76px;
+        height: 76px;
+        border-radius: 20px;
+        background: linear-gradient(155deg, #ff965e 0%, #ff6b2c 100%);
+        border: 3px solid #15192b;
+        box-shadow: 0 6px 0 #15192b, 0 14px 36px rgba(255, 107, 44, 0.35);
+        display: grid;
+        place-items: center;
+        font-size: 2.1rem;
+        font-weight: 900;
+        color: #fff7e8;
+        transform: rotate(-6deg);
+        animation: bootPop 0.9s ease-in-out infinite alternate;
+      }
+      .boot-title {
+        font-size: 1.35rem;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+      .boot-sub {
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #ffd13b;
+        opacity: 0.9;
+      }
+      @keyframes bootPop {
+        from { transform: rotate(-6deg) scale(1); }
+        to { transform: rotate(-4deg) scale(1.05); }
+      }
+    </style>
   </head>
   <body>
+    <div id="boot-splash" aria-label="Loading Twenty-Nine">
+      <div class="boot-badge">29</div>
+      <div class="boot-title">Twenty-Nine</div>
+      <div class="boot-sub">4-Player Trick Arena</div>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

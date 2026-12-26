@@ -69,6 +69,12 @@ export function LobbyView({
   const [scanningAnswerQr, setScanningAnswerQr] = useState(false);
   const [tableTitle, setTableTitle] = useState<string>(lobby.roomCode);
   const [editingTitle, setEditingTitle] = useState<boolean>(false);
+  const [rulesExpanded, setRulesExpanded] = useState<boolean>(isHost);
+  const [friendSearch, setFriendSearch] = useState<string>('');
+
+  useEffect(() => {
+    setRulesExpanded(isHost);
+  }, [isHost]);
 
   useEffect(() => {
     setTableTitle(lobby.roomCode);
@@ -346,13 +352,28 @@ export function LobbyView({
           </section>
         </div>
 
-        {/* Right Column: Clean House Rules Panel */}
-        <section class="panel col lobby-rules-panel">
-          <div class="lobby-rules-head">
+        {/* Right Column: Clean House Rules Panel (Host: expanded by default; Guests: collapsed by default) */}
+        <section class={`panel col lobby-rules-panel ${rulesExpanded ? 'is-expanded' : 'is-collapsed'}`}>
+          <button
+            type="button"
+            class="lobby-rules-head lobby-rules-toggle"
+            aria-expanded={rulesExpanded}
+            onClick={() => setRulesExpanded((v) => !v)}
+          >
             <strong>⚙ House Rules</strong>
-          </div>
+            <span class="lobby-rules-head-right">
+              {!rulesExpanded && (
+                <span class="lobby-rules-summary">
+                  Min {rules.minBid} · {rules.direction} · {rules.turnTimerSeconds === 0 ? 'No Timer' : `${rules.turnTimerSeconds}s`}
+                </span>
+              )}
+              <span class="lobby-rules-chevron" aria-hidden="true">
+                {rulesExpanded ? '▾' : '▸'}
+              </span>
+            </span>
+          </button>
 
-          <div class="lobby-rules-list">
+          {rulesExpanded && <div class="lobby-rules-list">
             <div class="lobby-rule-row">
               <span>Min Bid</span>
               <div class="seg-pills">
@@ -434,7 +455,7 @@ export function LobbyView({
                 </div>
               );
             })}
-          </div>
+          </div>}
         </section>
       </div>
 
@@ -471,6 +492,14 @@ export function LobbyView({
               return bo - ao;
             });
             const onlineCount = sortedFriends.filter((f) => getStatus(f)?.online).length;
+            const q = friendSearch.trim().toLowerCase();
+            const visibleFriends = q
+              ? sortedFriends.filter(
+                  (f) =>
+                    f.nickname.toLowerCase().includes(q) ||
+                    f.playerId.toLowerCase().includes(q)
+                )
+              : sortedFriends;
             return (
               <div class="lobby-invite-friends-col">
                 <div class="row-between" style={{ gap: '0.5rem' }}>
@@ -485,13 +514,43 @@ export function LobbyView({
                     </button>
                   )}
                 </div>
+                {sortedFriends.length > 4 && (
+                  <div class="friends-search-bar">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="11" cy="11" r="8" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                    <input
+                      type="search"
+                      class="friends-search-input"
+                      aria-label="Search friends to invite"
+                      placeholder={`Search ${sortedFriends.length} friends...`}
+                      value={friendSearch}
+                      onInput={(e) => setFriendSearch((e.target as HTMLInputElement).value)}
+                    />
+                    {friendSearch && (
+                      <button
+                        type="button"
+                        class="friends-search-clear"
+                        aria-label="Clear search"
+                        onClick={() => setFriendSearch('')}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                )}
                 {sortedFriends.length === 0 ? (
                   <span class="muted" style={{ fontSize: '0.82rem' }}>
                     Add friends by QR or code to invite them in one tap.
                   </span>
+                ) : visibleFriends.length === 0 ? (
+                  <span class="muted" style={{ fontSize: '0.82rem' }}>
+                    No friends match &ldquo;{friendSearch.trim()}&rdquo;.
+                  </span>
                 ) : (
                   <div class="lobby-invite-list">
-                    {sortedFriends.map((f) => {
+                    {visibleFriends.map((f) => {
                       const info = getStatus(f);
                       const isOnline = Boolean(info?.online);
                       const isInvited = Boolean(invitedIds[f.playerId]);

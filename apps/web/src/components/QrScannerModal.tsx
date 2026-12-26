@@ -8,15 +8,35 @@ interface QrScannerModalProps {
   onClose: () => void;
 }
 
+interface NativeBarcodeDetector {
+  detect: (source: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
+}
+
+function createNativeQrDetector(): NativeBarcodeDetector | null {
+  try {
+    const BD = (window as unknown as {
+      BarcodeDetector?: new (opts: { formats: string[] }) => NativeBarcodeDetector;
+    }).BarcodeDetector;
+    if (!BD) return null;
+    return new BD({ formats: ['qr_code'] });
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Integrated QR Scanner for both Android WebView and Web:
- * - Live rear-camera scanning via getUserMedia + jsQR
- * - "Choose QR Image" file picker to decode QR codes from screenshots/photos
+ * High-speed QR Scanner for both Android WebView and Web:
+ * - Priority 1: Hardware-accelerated native BarcodeDetector API (zero canvas readback, <5ms)
+ * - Priority 2: Throttled (~12 FPS) downscaled center-crop jsQR fallback with continuous autofocus
+ * - Fast image-file decoding via native BarcodeDetector + jsQR fallback
  */
 export function QrScannerModal({ title = 'Scan QR Code', onScan, onClose }: QrScannerModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const onScanRef = useRef(onScan);
+  onScanRef.current = onScan;
+
   const [cameraError, setCameraError] = useState<string>('');
   const [status, setStatus] = useState<string>('Point camera at a QR code or pick an image');
   const [cameraActive, setCameraActive] = useState<boolean>(false);
@@ -24,7 +44,10 @@ export function QrScannerModal({ title = 'Scan QR Code', onScan, onClose }: QrSc
   useEffect(() => {
     let cancelled = false;
     let stream: MediaStream | null = null;
-    let rafId = 0;
+    let timerId: number | null = null;
+    let frameTick = 0;
+
+    const nativeDetector = createNativeQrDetector();
 
     const startCamera = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -33,21 +56,36 @@ export function QrScannerModal({ title = 'Scan QR Code', onScan, onClose }: QrSc
       }
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } },
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
           audio: false
         });
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
+        // Enable continuous autofocus where supported (major speed boost on Android rear cameras)
+        const track = stream.getVideoTracks()[0];
+        if (track?.applyConstraints) {
+          void track
+            .applyConstraints({
+              advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet]
+            })
+            .catch(() => {});
+        }
+
         const video = videoRef.current;
         if (video) {
           video.srcObject = stream;
           video.setAttribute('playsinline', 'true');
           await video.play().catch(() => {});
+          if (cancelled) return;
           setCameraActive(true);
-          setStatus('Scanning...');
-          scanLoop();
+          setStatus(nativeDetector ? 'Scanning (fast hardware mode)...' : 'Scanning...');
+          scheduleScan();
         }
       } catch (err) {
         if (!cancelled) {
@@ -60,39 +98,83 @@ export function QrScannerModal({ title = 'Scan QR Code', onScan, onClose }: QrSc
       }
     };
 
-    const scanLoop = () => {
+    const scheduleScan = () => {
+      if (cancelled) return;
+      timerId = window.setTimeout(() => {
+        void scanFrame();
+      }, nativeDetector ? 65 : 85);
+    };
+
+    const scanFrame = async () => {
       if (cancelled) return;
       const video = videoRef.current;
-      const canvas = canvasRef.current;
-      if (video && canvas && video.readyState === video.HAVE_ENOUGH_DATA && video.videoWidth > 0) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (ctx) {
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          const code = jsQR(imageData.data, imageData.width, imageData.height, {
-            inversionAttempts: 'dontInvert'
-          });
-          if (code?.data) {
-            onScan(code.data);
+      if (video && video.readyState >= video.HAVE_CURRENT_DATA && video.videoWidth > 0) {
+        // 1. Hardware-accelerated native detector (directly on <video>, zero pixel copy!)
+        if (nativeDetector) {
+          try {
+            const results = await nativeDetector.detect(video);
+            if (cancelled) return;
+            const hit = results.find((r) => r.rawValue)?.rawValue;
+            if (hit) {
+              onScanRef.current(hit);
+              return;
+            }
+            scheduleScan();
             return;
+          } catch {
+            // Fall through to canvas jsQR if native detect throws on a frame
+          }
+        }
+
+        // 2. Efficient downscaled jsQR fallback (center crop on odd ticks, full frame on even ticks)
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const vw = video.videoWidth;
+          const vh = video.videoHeight;
+          const useCenterCrop = frameTick % 2 === 0;
+          frameTick += 1;
+
+          const sx = useCenterCrop ? Math.round(vw * 0.16) : 0;
+          const sy = useCenterCrop ? Math.round(vh * 0.16) : 0;
+          const sw = useCenterCrop ? Math.round(vw * 0.68) : vw;
+          const sh = useCenterCrop ? Math.round(vh * 0.68) : vh;
+
+          const maxScanDim = 480;
+          const scale = Math.min(1, maxScanDim / Math.max(sw, sh));
+          const dw = Math.max(1, Math.round(sw * scale));
+          const dh = Math.max(1, Math.round(sh * scale));
+
+          if (canvas.width !== dw || canvas.height !== dh) {
+            canvas.width = dw;
+            canvas.height = dh;
+          }
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (ctx) {
+            ctx.drawImage(video, sx, sy, sw, sh, 0, 0, dw, dh);
+            const imageData = ctx.getImageData(0, 0, dw, dh);
+            const code = jsQR(imageData.data, dw, dh, {
+              inversionAttempts: 'dontInvert'
+            });
+            if (code?.data) {
+              onScanRef.current(code.data);
+              return;
+            }
           }
         }
       }
-      rafId = requestAnimationFrame(scanLoop);
+      scheduleScan();
     };
 
     void startCamera();
 
     return () => {
       cancelled = true;
-      cancelAnimationFrame(rafId);
+      if (timerId !== null) window.clearTimeout(timerId);
       if (stream) {
         stream.getTracks().forEach((t) => t.stop());
       }
     };
-  }, [onScan]);
+  }, []);
 
   const handlePickImage = async (e: Event) => {
     const input = e.target as HTMLInputElement;
@@ -111,7 +193,22 @@ export function QrScannerModal({ title = 'Scan QR Code', onScan, onClose }: QrSc
       });
       URL.revokeObjectURL(url);
 
-      const maxDim = 1024;
+      // Try native hardware detector first on the loaded image
+      const nativeDetector = createNativeQrDetector();
+      if (nativeDetector) {
+        try {
+          const hits = await nativeDetector.detect(img);
+          const raw = hits.find((h) => h.rawValue)?.rawValue;
+          if (raw) {
+            onScanRef.current(raw);
+            return;
+          }
+        } catch {
+          // Fall through to jsQR
+        }
+      }
+
+      const maxDim = 960;
       const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
       const w = Math.max(1, Math.round(img.naturalWidth * scale));
       const h = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -127,7 +224,7 @@ export function QrScannerModal({ title = 'Scan QR Code', onScan, onClose }: QrSc
       const imageData = ctx.getImageData(0, 0, w, h);
       const code = jsQR(imageData.data, w, h, { inversionAttempts: 'attemptBoth' });
       if (code?.data) {
-        onScan(code.data);
+        onScanRef.current(code.data);
       } else {
         setStatus('No QR code found in that image. Try a clearer crop.');
       }

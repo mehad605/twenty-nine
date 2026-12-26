@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.1] - 2026-12-27
+
+### Added
+- **Bespoke 3D Riffle Shuffle & Bridge Cascade:** Replaced the opening deck shuffle with a silky 60 FPS canvas-rendered riffle shuffle featuring real split, flex, interleave, convex rainbow bridge, and waterfall snap-back adapted to all 5 themes.
+- **Native Android Home Experience & Split Local Wi-Fi Actions:** Dedicated compact Android Home screen with direct **`Host Local`** and **`Join Local`** tiles, unified dark-ink Play buttons, bespoke 4-suit/globe/QR/Wi-Fi/radar/friends geometric artworks shared across Web & Android, and an Arcade Twilight gradient canvas.
+- **Live Inline Friends Card (Web & Android):** Replaced the extra modal click with a live, searchable, scrollable **Friends** card right on Home (scales smoothly to 200+ friends) featuring a single **`+ Add`** button and color-coded **`● Active` (green) · `● In Game` (blue) · `● Offline` (silver)** status legend.
+- **In-Game Sound Effects Toggle (Default OFF) & Saved Room Rules:** Sound effects now default to OFF until toggled on via the clear in-game speaker icon, and your chosen House Rules automatically persist across Bot, Online, and Local matches.
+- **Unified App Icon & Branded Splash Screen:** Unified the tilted Arcade Pop **`29`** badge across Android launcher icons, Material You monochrome icon, Android 12+ splash screen, Web boot splash, and PWA icons.
+- **Hardware-Accelerated QR Scanner:** Upgraded `QrScannerModal` to use native `BarcodeDetector` (zero canvas readback, <5ms per frame) with continuous rear-camera autofocus and a throttled downscaled `jsQR` fallback.
+
+### Improved & Fixed
+- **Android Lobby & Gameplay Ergonomics:** Ordered Android lobby cleanly (**Online QR → 2×2 4-Seat Grid → Collapsible House Rules [expanded for Host, collapsed for Guests] → Start Match**), fixed portrait & landscape oval table clearance so left/right players never clip into the table, centered the landscape table symmetrically, and made the landscape end-of-hand scorecard compact so nothing clips off screen.
+- **Rule Toggle Alignment & Join Modal Polish:** Centered `.toggle-knob` across every theme, resized the **Join** button to match the room-code input height, and turned **Join Local Table** into a dedicated nearby-table scanner with QR/code fallback.
+- **Automated Regression Suite:** Expanded `npm run test:ci` to **42/42** passing tests.
+
 ## [1.4.0] - 2026-12-26
 
 ### Added

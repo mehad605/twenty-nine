@@ -74,6 +74,7 @@ import {
 
 const CUSTOM_THEMES_KEY = 'twenty9.customThemes.v1';
 const PREFS_KEY = 'twenty9.prefs.v1';
+const SAVED_RULES_KEY = 'twenty9.savedRules.v1';
 
 interface UserPrefs {
   lang: Lang;
@@ -81,6 +82,7 @@ interface UserPrefs {
   cardStyle: CardStyleId | null;
   fourColor: boolean;
   soundOn: boolean;
+  soundUserSet?: boolean;
   vibrateOn: boolean;
 }
 
@@ -94,7 +96,9 @@ function loadPrefs(): UserPrefs {
         themeId: typeof p.themeId === 'string' ? p.themeId : DEFAULT_THEME.id,
         cardStyle: typeof p.cardStyle === 'string' ? (p.cardStyle as CardStyleId) : null,
         fourColor: Boolean(p.fourColor),
-        soundOn: p.soundOn !== false,
+        // Sound SFX defaults to OFF until the player explicitly toggles it on
+        soundOn: p.soundUserSet ? Boolean(p.soundOn) : false,
+        soundUserSet: Boolean(p.soundUserSet),
         vibrateOn: p.vibrateOn !== false
       };
     }
@@ -106,9 +110,32 @@ function loadPrefs(): UserPrefs {
     themeId: DEFAULT_THEME.id,
     cardStyle: null,
     fourColor: false,
-    soundOn: true,
+    soundOn: false,
+    soundUserSet: false,
     vibrateOn: true
   };
+}
+
+function loadSavedRules(): Partial<GameRules> {
+  try {
+    const raw = localStorage.getItem(SAVED_RULES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<GameRules>;
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+function saveSavedRules(partial: Partial<GameRules>): void {
+  try {
+    const next = { ...loadSavedRules(), ...partial };
+    localStorage.setItem(SAVED_RULES_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
 }
 
 function loadCustomThemes(): ThemeManifest[] {
@@ -168,6 +195,8 @@ export function App() {
   const [midGameSelectedSeat, setMidGameSelectedSeat] = useState<Seat | null>(null);
   const [midGameRequesting, setMidGameRequesting] = useState<boolean>(false);
   const [seatJoinRequest, setSeatJoinRequest] = useState<PendingSeatJoinRequest | null>(null);
+  const [homeFriendSearch, setHomeFriendSearch] = useState('');
+  const [homeInvitedIds, setHomeInvitedIds] = useState<Record<string, boolean>>({});
   const [incomingInvite, setIncomingInvite] = useState<{
     id?: string;
     fromPlayerId: string;
@@ -635,7 +664,7 @@ export function App() {
     const transport = new LocalBotsTransport();
     initVoice(null, null);
     // Graceful 1050ms bot pace so every card toss, bid, and trick sweep is attractive & easy to follow
-    const host = new HostTableController(transport, p.identity, makeListener(), {}, null, 1050);
+    const host = new HostTableController(transport, p.identity, makeListener(), loadSavedRules(), null, 1050);
     hostCtrlRef.current = host;
     setIsHost(true);
     setNotice('');
@@ -667,7 +696,7 @@ export function App() {
         transport,
         p.identity,
         makeListener(),
-        {},
+        loadSavedRules(),
         restoredCheckpoint,
         850
       );
@@ -722,7 +751,7 @@ export function App() {
     const transport = new OfflineQrTransport();
     offlineQrRef.current = transport;
     initVoice(null, transport);
-    const host = new HostTableController(transport, p.identity, makeListener(), {}, null, 850);
+    const host = new HostTableController(transport, p.identity, makeListener(), loadSavedRules(), null, 850);
     hostCtrlRef.current = host;
     setIsHost(true);
     setModal('none');
@@ -764,7 +793,7 @@ export function App() {
     try {
       const transport = await NativeLanTransport.createHost(code, p.identity.nickname);
       initVoice(null, null);
-      const host = new HostTableController(transport, p.identity, makeListener(), {}, null, 850);
+      const host = new HostTableController(transport, p.identity, makeListener(), loadSavedRules(), null, 850);
       hostCtrlRef.current = host;
       setIsHost(true);
       setModal('none');
@@ -1221,7 +1250,7 @@ export function App() {
             if (isHost) hostCtrlRef.current?.sendEmote(em);
             else guestCtrlRef.current?.sendEmote(em);
           }}
-          onToggleSound={() => setPrefs((p) => ({ ...p, soundOn: !p.soundOn }))}
+          onToggleSound={() => setPrefs((p) => ({ ...p, soundOn: !p.soundOn, soundUserSet: true }))}
           onToggleVibrate={() => setPrefs((p) => ({ ...p, vibrateOn: !p.vibrateOn }))}
           onToggleMic={() => void voiceRef.current?.toggleMic()}
           onToggleMasterMute={() => voiceRef.current?.toggleMasterMute()}
@@ -1256,7 +1285,10 @@ export function App() {
           onInviteFriend={(friend) => void handleInviteFriend(friend)}
           onOpenFriends={() => setModal('friends')}
           offlineQrTransport={offlineQrRef.current}
-          onUpdateRules={(partial: Partial<GameRules>) => hostCtrlRef.current?.updateRules(partial)}
+          onUpdateRules={(partial: Partial<GameRules>) => {
+            saveSavedRules(partial);
+            hostCtrlRef.current?.updateRules(partial);
+          }}
           onToggleLock={() => hostCtrlRef.current?.setLocked(!lobby.locked)}
           onPickSeat={(seat) => {
             if (isHost) hostCtrlRef.current?.moveHostToSeat(seat);
@@ -1464,9 +1496,37 @@ export function App() {
             </div>
           </section>
 
-          {/* Right Column: Play Modes Matching Left Profile Height Exactly */}
-          <section class={`play-modes-grid ${nativeLan ? 'cols-4' : 'cols-3'}`}>
+          {/* Right Column: Play Modes with Bespoke Geometric Artwork (Web & Android) */}
+          <section class={`play-modes-grid ${nativeLan ? 'cols-5' : 'cols-3'}`}>
             <button type="button" class="play-tile tile-bots" onClick={startPracticeBots}>
+              {/* Left flank: Fanned Spade & Diamond cards */}
+              <svg class="play-tile-art art-bots-left" viewBox="0 0 92 100" aria-hidden="true">
+                <g transform="rotate(-16 34 52)">
+                  <rect x="6" y="16" width="44" height="64" rx="8" fill="currentColor" opacity="0.14" />
+                  <path d="M28 38 L35 48 L28 58 L21 48 Z" fill="currentColor" opacity="0.24" />
+                </g>
+                <g transform="rotate(-3 52 50)">
+                  <rect x="26" y="14" width="46" height="66" rx="8" fill="currentColor" opacity="0.1" stroke="currentColor" stroke-width="2.4" stroke-opacity="0.28" />
+                  {/* Crisp Spade suit pip */}
+                  <path d="M49 33 C49 33 38 43 38 50 C38 54.5 41.5 57 45 56 C46.8 55.5 48 54.3 49 53 C50 54.3 51.2 55.5 53 56 C56.5 57 60 54.5 60 50 C60 43 49 33 49 33 Z M46.5 55 L44 62 L54 62 L51.5 55 Z" fill="currentColor" opacity="0.32" />
+                </g>
+              </svg>
+              {/* Right flank: Fanned Heart & Club cards */}
+              <svg class="play-tile-art art-bots-right" viewBox="0 0 92 100" aria-hidden="true">
+                <g transform="rotate(16 58 52)">
+                  <rect x="42" y="16" width="44" height="64" rx="8" fill="currentColor" opacity="0.14" />
+                  {/* Crisp Club suit pip */}
+                  <circle cx="64" cy="41" r="5" fill="currentColor" opacity="0.24" />
+                  <circle cx="58.5" cy="49" r="5" fill="currentColor" opacity="0.24" />
+                  <circle cx="69.5" cy="49" r="5" fill="currentColor" opacity="0.24" />
+                  <path d="M62 52 L60 59 L68 59 L66 52 Z" fill="currentColor" opacity="0.24" />
+                </g>
+                <g transform="rotate(3 40 50)">
+                  <rect x="20" y="14" width="46" height="66" rx="8" fill="currentColor" opacity="0.1" stroke="currentColor" stroke-width="2.4" stroke-opacity="0.28" />
+                  {/* Crisp Heart suit pip */}
+                  <path d="M43 59 C43 59 32 51 32 43.5 C32 39.2 35.3 36 39 36 C41.3 36 42.6 37.3 43 38.8 C43.4 37.3 44.7 36 47 36 C50.7 36 54 39.2 54 43.5 C54 51 43 59 43 59 Z" fill="currentColor" opacity="0.32" />
+                </g>
+              </svg>
               <span class="play-tile-icon"><IconBot size={20} /></span>
               <strong class="play-tile-title">Play vs Bots</strong>
               <span class="play-tile-sub">Instant 4-player match with smart AI</span>
@@ -1480,6 +1540,15 @@ export function App() {
                 void createOnlineTable();
               }}
             >
+              {/* Top-right: Crisp globe meridian & orbital signal rings */}
+              <svg class="play-tile-art art-corner" viewBox="0 0 88 88" aria-hidden="true">
+                <circle cx="56" cy="30" r="24" fill="none" stroke="currentColor" stroke-width="2.4" opacity="0.22" />
+                <ellipse cx="56" cy="30" rx="11" ry="24" fill="none" stroke="currentColor" stroke-width="2" opacity="0.2" />
+                <line x1="32" y1="30" x2="80" y2="30" stroke="currentColor" stroke-width="2" opacity="0.2" />
+                <path d="M37 20 Q56 26 75 20 M37 40 Q56 34 75 40" fill="none" stroke="currentColor" stroke-width="1.8" opacity="0.18" />
+                <circle cx="28" cy="48" r="3.5" fill="currentColor" opacity="0.24" />
+                <circle cx="78" cy="54" r="2.5" fill="currentColor" opacity="0.2" />
+              </svg>
               <span class="play-tile-icon"><IconGlobe size={20} /></span>
               <strong class="play-tile-title">Host Online</strong>
               <span class="play-tile-sub">Create room for friends anywhere</span>
@@ -1493,52 +1562,215 @@ export function App() {
                 setModal('join');
               }}
             >
+              {/* Top-right: Authentic QR finder matrix + corner reticle */}
+              <svg class="play-tile-art art-corner" viewBox="0 0 88 88" aria-hidden="true">
+                <path d="M30 22 V12 H40 M70 12 H80 V22 M80 52 V62 H70 M40 62 H30 V52" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity="0.22" />
+                <rect x="37" y="19" width="14" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.6" opacity="0.24" />
+                <rect x="41.5" y="23.5" width="5" height="5" rx="1" fill="currentColor" opacity="0.26" />
+                <rect x="59" y="19" width="14" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.6" opacity="0.24" />
+                <rect x="63.5" y="23.5" width="5" height="5" rx="1" fill="currentColor" opacity="0.26" />
+                <rect x="37" y="41" width="14" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.6" opacity="0.24" />
+                <rect x="41.5" y="45.5" width="5" height="5" rx="1" fill="currentColor" opacity="0.26" />
+                <rect x="59" y="41" width="6" height="6" rx="1.2" fill="currentColor" opacity="0.2" />
+                <rect x="67" y="49" width="6" height="6" rx="1.2" fill="currentColor" opacity="0.2" />
+              </svg>
               <span class="play-tile-icon"><IconQr size={20} /></span>
               <strong class="play-tile-title">Join Online</strong>
               <span class="play-tile-sub">Enter room code or scan QR</span>
             </button>
 
             {nativeLan && (
-              <button
-                type="button"
-                class="play-tile tile-lan"
-                onClick={() => {
-                  setOfflineStatus('');
-                  setLanRooms([]);
-                  setModal('lan');
-                }}
-              >
-                <span class="play-tile-icon"><IconWifi size={20} /></span>
-                <strong class="play-tile-title">Local Wi-Fi</strong>
-                <span class="play-tile-sub">Host or join nearby — no internet</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  class="play-tile tile-lan-host"
+                  onClick={() => {
+                    setOfflineStatus('');
+                    void startAndroidLanHost();
+                  }}
+                >
+                  {/* Top-right: Concentric Wi-Fi broadcast waves */}
+                  <svg class="play-tile-art art-corner" viewBox="0 0 88 88" aria-hidden="true">
+                    <path d="M32 34 A30 30 0 0 1 80 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity="0.2" />
+                    <path d="M40 42 A20 20 0 0 1 72 42" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity="0.24" />
+                    <path d="M48 50 A10 10 0 0 1 64 50" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity="0.28" />
+                    <circle cx="56" cy="58" r="4.5" fill="currentColor" opacity="0.32" />
+                  </svg>
+                  <span class="play-tile-icon"><IconWifi size={20} /></span>
+                  <strong class="play-tile-title">Host Local</strong>
+                  <span class="play-tile-sub">Start Wi-Fi or hotspot table</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="play-tile tile-lan-join"
+                  onClick={() => {
+                    setOfflineStatus('');
+                    setLanRooms([]);
+                    setModal('lan');
+                    void scanAndroidLanRooms();
+                  }}
+                >
+                  {/* Top-right: Radar sweep rings + ping blips */}
+                  <svg class="play-tile-art art-corner" viewBox="0 0 88 88" aria-hidden="true">
+                    <circle cx="56" cy="34" r="24" fill="none" stroke="currentColor" stroke-width="2.2" opacity="0.2" />
+                    <circle cx="56" cy="34" r="15" fill="none" stroke="currentColor" stroke-width="2.2" opacity="0.24" />
+                    <circle cx="56" cy="34" r="6" fill="none" stroke="currentColor" stroke-width="2.2" opacity="0.28" />
+                    <path d="M56 34 L73 17 A24 24 0 0 1 80 34 Z" fill="currentColor" opacity="0.14" />
+                    <line x1="56" y1="34" x2="73" y2="17" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity="0.32" />
+                    <circle cx="67" cy="28" r="3" fill="currentColor" opacity="0.34" />
+                    <circle cx="45" cy="42" r="2.5" fill="currentColor" opacity="0.26" />
+                  </svg>
+                  <span class="play-tile-icon"><IconWifi size={20} /></span>
+                  <strong class="play-tile-title">Join Local</strong>
+                  <span class="play-tile-sub">Scan nearby Wi-Fi tables</span>
+                </button>
+              </>
             )}
           </section>
         </div>
 
-        {/* Full-Width Friends Bar Underneath (never breaks left/right symmetry) */}
+        {/* Full-Width Live Inline Friends Card (Both Web & Android: color legend, searchable & scrollable list, single + Add button) */}
         <section class="panel home-friends-bar">
-          <div class="row" style={{ gap: '0.75rem', alignItems: 'center', minWidth: 0 }}>
-            <span class="friends-icon-badge"><IconUsers size={20} /></span>
-            <div class="col" style={{ gap: '2px', minWidth: 0 }}>
-              <strong style={{ fontSize: '1rem', lineHeight: 1.15 }}>Friends</strong>
-              <span class="muted" style={{ fontSize: '0.78rem' }}>
-                {profile.friends.length === 0
-                  ? 'Add friends by QR or code to see who’s online'
-                  : `${profile.friends.length} saved · ${onlineFriendCount} online`}
-              </span>
+          {/* Subtle geometric connected-players constellation artwork */}
+          <svg class="friends-card-art" viewBox="0 0 120 76" aria-hidden="true">
+            <line x1="26" y1="54" x2="62" y2="24" stroke="currentColor" stroke-width="2.2" opacity="0.16" />
+            <line x1="62" y1="24" x2="98" y2="48" stroke="currentColor" stroke-width="2.2" opacity="0.16" />
+            <line x1="26" y1="54" x2="98" y2="48" stroke="currentColor" stroke-width="1.8" opacity="0.12" />
+            <circle cx="26" cy="54" r="9" fill="none" stroke="currentColor" stroke-width="2.4" opacity="0.2" />
+            <circle cx="26" cy="54" r="3.5" fill="currentColor" opacity="0.22" />
+            <circle cx="62" cy="24" r="11" fill="none" stroke="currentColor" stroke-width="2.4" opacity="0.22" />
+            <circle cx="62" cy="24" r="4.5" fill="currentColor" opacity="0.24" />
+            <circle cx="98" cy="48" r="8" fill="none" stroke="currentColor" stroke-width="2.4" opacity="0.2" />
+            <circle cx="98" cy="48" r="3.5" fill="currentColor" opacity="0.22" />
+          </svg>
+          <div class="home-friends-head">
+            <div class="row" style={{ gap: '0.6rem', alignItems: 'center', minWidth: 0 }}>
+              <span class="friends-icon-badge"><IconUsers size={19} /></span>
+              <div class="row" style={{ gap: '0.45rem', alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
+                <strong style={{ fontSize: '0.98rem', lineHeight: 1.15 }}>Friends</strong>
+                {profile.friends.length > 0 && (
+                  <span class="muted" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
+                    ({profile.friends.length})
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
-          <div class="row" style={{ gap: '0.5rem', alignItems: 'center' }}>
-            {onlineFriendCount > 0 && (
-              <span class="sync-badge online">
-                <span class="online-dot online" /> {onlineFriendCount} online
-              </span>
-            )}
-            <button type="button" class="btn btn-sm" onClick={() => setModal('friends')}>
-              Open Friends
+            <button type="button" class="btn btn-sm btn-primary" onClick={() => setModal('friends')}>
+              + Add
             </button>
           </div>
+
+          <div class="friends-legend-bar" aria-label="Friend status legend">
+            <span class="friends-legend-item">
+              <span class="online-dot online" /> Active
+            </span>
+            <span class="friends-legend-item">
+              <span class="online-dot busy" /> In Game
+            </span>
+            <span class="friends-legend-item">
+              <span class="online-dot offline" /> Offline
+            </span>
+          </div>
+
+          {profile.friends.length > 0 && (() => {
+            const q = homeFriendSearch.trim().toLowerCase();
+            const getStatus = (f: SavedFriend) => friendPresence[f.playerId] ?? friendPresence[f.pairSecret];
+            const statusRank = (f: SavedFriend): number => {
+              const info = getStatus(f);
+              if (!info?.online) return 2;
+              if (info.status === 'in_game' || info.status === 'in_lobby') return 1;
+              return 0;
+            };
+            const filtered = profile.friends
+              .filter((f) => !q || f.nickname.toLowerCase().includes(q) || f.playerId.toLowerCase().includes(q))
+              .sort((a, b) => statusRank(a) - statusRank(b) || a.nickname.localeCompare(b.nickname));
+
+            return (
+              <div class="col" style={{ gap: '0.5rem', width: '100%' }}>
+                <div class="friends-search-bar">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                  <input
+                    type="search"
+                    class="friends-search-input"
+                    aria-label="Search friends"
+                    placeholder={`Search ${profile.friends.length} friends...`}
+                    value={homeFriendSearch}
+                    onInput={(e) => setHomeFriendSearch((e.target as HTMLInputElement).value)}
+                  />
+                  {homeFriendSearch && (
+                    <button
+                      type="button"
+                      class="friends-search-clear"
+                      aria-label="Clear friend search"
+                      onClick={() => setHomeFriendSearch('')}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+
+                {filtered.length === 0 ? (
+                  <span class="muted" style={{ fontSize: '0.78rem', textAlign: 'center', padding: '0.5rem 0' }}>
+                    No friends match &ldquo;{homeFriendSearch.trim()}&rdquo;.
+                  </span>
+                ) : (
+                  <div class="home-friends-list">
+                    {filtered.map((f, idx) => {
+                      const info = getStatus(f);
+                      const isOnline = Boolean(info?.online);
+                      const isInGame = isOnline && (info?.status === 'in_game' || info?.status === 'in_lobby');
+                      const stateKey = !isOnline ? 'offline' : isInGame ? 'busy' : 'online';
+                      const stateLabel = !isOnline
+                        ? 'Offline'
+                        : info?.status === 'in_game'
+                          ? 'In Game'
+                          : info?.status === 'in_lobby'
+                            ? 'In Lobby'
+                            : 'Active';
+                      const invited = Boolean(homeInvitedIds[f.playerId]);
+                      return (
+                        <div key={f.playerId} class={`home-friend-row is-${stateKey}`}>
+                          <div class="row" style={{ gap: '0.55rem', alignItems: 'center', minWidth: 0 }}>
+                            <div class="friend-avatar-wrap">
+                              <PortraitAvatar avatarKey={f.avatar} seedIndex={idx + 1} size={34} />
+                              <span class={`online-dot ${stateKey} friend-status-pin`} />
+                            </div>
+                            <div class="col" style={{ gap: '2px', minWidth: 0 }}>
+                              <strong class="friend-name">{f.nickname}</strong>
+                              <span class={`friend-status-pill is-${stateKey}`}>
+                                <span class={`online-dot ${stateKey}`} />
+                                {stateLabel}
+                              </span>
+                            </div>
+                          </div>
+                          {isOnline && !isInGame && (
+                            <button
+                              type="button"
+                              class={`btn btn-sm ${invited ? '' : 'btn-primary'}`}
+                              disabled={invited}
+                              onClick={() => {
+                                setHomeInvitedIds((prev) => ({ ...prev, [f.playerId]: true }));
+                                void handleInviteFriend(f);
+                                setTimeout(() => {
+                                  setHomeInvitedIds((prev) => ({ ...prev, [f.playerId]: false }));
+                                }, 4000);
+                              }}
+                            >
+                              {invited ? 'Invited ✓' : 'Play'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </section>
       </div>
 
@@ -1622,38 +1854,26 @@ export function App() {
         <div class="modal-backdrop" onClick={() => setModal('none')}>
           <div class="modal-card" onClick={(e) => e.stopPropagation()}>
             <div class="modal-header">
-              <h3 class="modal-title">Local Wi-Fi (Same Room)</h3>
+              <div class="row" style={{ gap: '0.5rem', alignItems: 'center' }}>
+                <IconWifi size={18} />
+                <h3 class="modal-title">Join Local Table</h3>
+              </div>
               <button type="button" class="btn btn-sm btn-ghost" onClick={() => setModal('none')}>
                 <IconClose size={16} />
               </button>
             </div>
 
-            <div class="col" style={{ gap: '0.75rem' }}>
-              <button
-                type="button"
-                class="mode-option-card primary"
-                onClick={() => void startAndroidLanHost()}
-              >
-                <div class="mode-option-head">
-                  <IconWifi size={19} />
-                  <strong>Host Local Table</strong>
+            <div class="col" style={{ gap: '0.7rem' }}>
+              <div class="offline-card col" style={{ gap: '0.55rem' }}>
+                <div class="row-between">
+                  <strong style={{ fontSize: '0.9rem' }}>Nearby Wi-Fi Tables</strong>
+                  <button type="button" class="btn btn-sm" onClick={() => void scanAndroidLanRooms()}>
+                    Rescan
+                  </button>
                 </div>
-                <span class="mode-option-desc">
-                  Create a table on this Wi-Fi or hotspot so friends nearby can join in 1 tap.
-                </span>
-              </button>
 
-              <div class="offline-card col">
-                <div class="mode-option-head">
-                  <IconWifi size={17} />
-                  <strong>Join Nearby Table</strong>
-                </div>
-                <span class="muted">Connect to the host&apos;s Wi-Fi or hotspot, then scan to join.</span>
-                <button type="button" class="btn btn-primary btn-sm" onClick={() => void scanAndroidLanRooms()}>
-                  Scan Nearby Tables
-                </button>
-                {lanRooms.length > 0 && (
-                  <div class="col" style={{ gap: '0.4rem' }}>
+                {lanRooms.length > 0 ? (
+                  <div class="col" style={{ gap: '0.42rem' }}>
                     {lanRooms.map((r) => (
                       <button
                         key={`${r.hostIp}:${r.port}`}
@@ -1667,11 +1887,48 @@ export function App() {
                       </button>
                     ))}
                   </div>
+                ) : (
+                  <span class="muted" style={{ fontSize: '0.8rem', lineHeight: 1.4 }}>
+                    {offlineStatus || 'Connect to the host’s Wi-Fi or hotspot — nearby tables appear here automatically.'}
+                  </span>
                 )}
               </div>
-            </div>
 
-            {offlineStatus && <div class="notice-bar">{offlineStatus}</div>}
+              {/* Fallback when mDNS discovery is blocked or host isn't listed */}
+              <div class="offline-card col" style={{ gap: '0.5rem' }}>
+                <strong style={{ fontSize: '0.84rem' }}>Table not showing up?</strong>
+                <div class="join-code-row">
+                  <input
+                    class="input"
+                    style={{ flex: 1 }}
+                    placeholder={t.roomCodePlaceholder}
+                    value={roomInput}
+                    onInput={(e) => setRoomInput((e.target as HTMLInputElement).value)}
+                  />
+                  <button
+                    type="button"
+                    class="btn btn-primary join-submit-btn"
+                    onClick={() => {
+                      setModal('none');
+                      void joinOnlineTable();
+                    }}
+                  >
+                    {t.join}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  style={{ width: '100%' }}
+                  onClick={() => {
+                    setModal('none');
+                    setQrScanTarget('room');
+                  }}
+                >
+                  <IconQr size={14} /> Scan Room QR
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -1692,7 +1949,7 @@ export function App() {
                   <IconGlobe size={17} />
                   <strong>Room Code or QR</strong>
                 </div>
-                <div class="row">
+                <div class="join-code-row">
                   <input
                     class="input"
                     style={{ flex: 1 }}
@@ -1702,7 +1959,7 @@ export function App() {
                   />
                   <button
                     type="button"
-                    class="btn btn-primary btn-sm"
+                    class="btn btn-primary join-submit-btn"
                     onClick={() => {
                       setModal('none');
                       void joinOnlineTable();

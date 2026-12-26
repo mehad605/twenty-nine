@@ -9,6 +9,10 @@ const isNativeCapacitor = Boolean(
     (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
 );
 
+if (typeof document !== 'undefined') {
+  document.documentElement.dataset.platform = isNativeCapacitor ? 'android' : 'web';
+}
+
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   if (isNativeCapacitor) {
     void navigator.serviceWorker.getRegistrations().then(async (regs) => {
@@ -44,3 +48,11 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
 }
 
 render(<App />, document.getElementById('app')!);
+
+const bootSplash = typeof document !== 'undefined' ? document.getElementById('boot-splash') : null;
+if (bootSplash) {
+  requestAnimationFrame(() => {
+    bootSplash.classList.add('is-hidden');
+    window.setTimeout(() => bootSplash.remove(), 280);
+  });
+}

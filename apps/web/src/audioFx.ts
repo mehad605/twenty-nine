@@ -107,9 +107,9 @@ function playSample(key: SfxKey, volume = 0.72, playbackRate = 1.0, enabled = tr
 }
 
 /** Authentic studio-recorded riffle shuffle sound */
-export function playRiffleShuffle(enabled = true): void {
+export function playRiffleShuffle(enabled = true, playbackRate = 1.0): void {
   preloadCardSfx();
-  playSample('shuffle', 0.85, 1.0, enabled);
+  playSample('shuffle', 0.85, playbackRate, enabled);
 }
 
 /** Backwards-compatible alias for ShuffleDeck */

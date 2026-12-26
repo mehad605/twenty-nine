@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <!-- Unified tilted Arcade Pop 29 badge matching launcher icon & in-app brand -->
+    <group
+        android:pivotX="144"
+        android:pivotY="144"
+        android:rotation="-6">
+        <!-- Offset dark shadow -->
+        <path
+            android:fillColor="#0B0D1B"
+            android:pathData="M104,102 L184,102 A22,22 0 0,1 206,124 L206,178 A22,22 0 0,1 184,200 L104,200 A22,22 0 0,1 82,178 L82,124 A22,22 0 0,1 104,102 Z" />
+        <!-- Vibrant Arcade Orange badge -->
+        <path
+            android:fillColor="#FF6B2C"
+            android:strokeColor="#15192B"
+            android:strokeWidth="6"
+            android:pathData="M104,94 L184,94 A22,22 0 0,1 206,116 L206,170 A22,22 0 0,1 184,192 L104,192 A22,22 0 0,1 82,170 L82,116 A22,22 0 0,1 104,94 Z" />
+        <!-- Bold cream '2' -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFF7E8"
+            android:strokeWidth="12"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M106,131 C106,118 118,113 128,118 C136,122 136,133 128,142 L106,166 L138,166" />
+        <!-- Bold cream '9' -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFF7E8"
+            android:strokeWidth="12"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M182,135 C182,145 174,151 164,151 C154,151 150,143 150,133 C150,122 157,115 167,115 C179,115 184,124 184,138 C184,155 175,168 158,168" />
+    </group>
+</vector>
