@@ -7,8 +7,8 @@ android {
         applicationId "io.github.mehad605.twenty9"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode project.hasProperty('appVersionCode') ? project.property('appVersionCode').toInteger() : 10203
-        versionName project.hasProperty('appVersionName') ? project.property('appVersionName').toString() : "1.2.3"
+        versionCode project.hasProperty('appVersionCode') ? project.property('appVersionCode').toInteger() : 10400
+        versionName project.hasProperty('appVersionName') ? project.property('appVersionName').toString() : "1.4.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -205,5 +205,8 @@ describe('Web & Android Critical Regression Guards', () => {
     expect(cssSrc).toContain('.profile-identity-controls');
     expect(cssSrc).toContain('.row-between {');
     expect(cssSrc).not.toContain('border: 1px dashed var(--t-table-border)');
+    // Friend code pill spans 100% width with consistent 10px inner radius matching QR & Copy/Share buttons
+    expect(cssSrc).not.toContain('width: 178px;');
+    expect(cssSrc).toContain('.home-qr-strip .profile-action-pair .btn {\n  border-radius: 10px;');
   });
 });

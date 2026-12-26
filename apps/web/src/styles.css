@@ -1934,15 +1934,16 @@ button, input, select, textarea {
 
 /* Profile QR-aligned Friend Code Pill & Smooth Table Loading Overlay */
 .friend-code-pill {
-  width: 178px;
+  width: 100%;
+  box-sizing: border-box;
   text-align: center;
-  font-size: 1.15rem;
+  font-size: 1.02rem;
   font-weight: 800;
   letter-spacing: 0.14em;
   color: var(--t-accent);
-  background: rgba(240, 192, 56, 0.1);
-  border: 1px solid rgba(240, 192, 56, 0.32);
-  padding: 0.35rem 0.5rem;
+  background: color-mix(in srgb, var(--t-accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--t-accent) 34%, transparent);
+  padding: 0.36rem 0.6rem;
   border-radius: 10px;
 }
 .loading-pill-card {
@@ -2825,7 +2826,7 @@ button, input, select, textarea {
 }
 .home-qr-thumb {
   padding: 5px;
-  border-radius: 11px;
+  border-radius: 10px;
   background: #ffffff;
   border: 2px solid #15192B;
   cursor: pointer;
@@ -2833,6 +2834,17 @@ button, input, select, textarea {
   display: grid;
   place-items: center;
   transition: transform 0.14s ease;
+}
+.home-qr-strip .profile-action-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+.home-qr-strip .profile-action-pair .btn {
+  border-radius: 10px;
+  min-width: 0;
+  width: 100%;
 }
 .home-qr-thumb:hover {
   transform: scale(1.04);
@@ -2961,7 +2973,7 @@ button, input, select, textarea {
   align-items: center;
   gap: 0.85rem;
   padding: 0.72rem 0.85rem;
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--t-surface-muted);
   border: 1.5px solid var(--t-border);
 }
@@ -2983,6 +2995,7 @@ button, input, select, textarea {
   text-align: center;
   font-size: 0.94rem;
   padding: 0.28rem 0.6rem;
+  border-radius: 10px;
 }
 .profile-qr-actions {
   display: grid;
@@ -2991,6 +3004,7 @@ button, input, select, textarea {
 }
 .profile-qr-actions .btn {
   min-width: 0;
+  border-radius: 10px;
   padding: 0.34rem 0.45rem;
   font-size: 0.76rem;
   display: inline-flex;

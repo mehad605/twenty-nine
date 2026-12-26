@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.0] - 2026-12-26
+
+### Added
+- **Complete Visual Redesign & 5 Curated Themes:** Launched **Arcade Pop 29** as the new default look alongside **Synthwave**, **Horology Brass**, **Monsoon**, and **Risograph** themes (plus Custom Theme Studio), with self-hosted offline fonts and theme-matched card styles.
+- **Redesigned Home, Lobby & Profile Experience:** Full-width animated hero banner with unobstructed 4-card point fan, equal-height profile + play modes workspace, full-width Friends bar, equal-height Team A / Team B lobby with clickable bot seats and emerald active controls, and a compact top-to-bottom **My Profile** modal with always-visible default symbols, **Upload Photo** (PNG/JPG/WebP/GIF), and **Capture** (device camera).
+- **8 Non-Living Geometric Emblem Avatars:** Replaced default avatars with 8 bold geometric/heraldic emblems (Crown, Diamond, Bolt, Star, Shield, Compass, Trophy, Prism).
+- **60 FPS Avatar Turn Timer & Directional Chat Bubbles:** Moved the smooth `requestAnimationFrame` countdown ring directly onto the active player's avatar (shifting to crimson in the final 25%), paired with larger directional speech bubbles and fun arcade banter in English & Bengali.
+- **Real Playing-Card Foley SFX & 3D Riffle Shuffle:** Bundled studio-recorded CC0 playing-card sound effects (shuffle, deal, place, sweep, fan — zero music) with a 3D perspective riffle shuffle animation.
+- **Per-Avatar Voice Controls in Lobby & In-App Back Navigation:** Added player-specific Mic & Speaker controls directly on lobby avatars and wired browser/hardware back navigation across modals, lobby, and table screens.
+
+### Improved & Fixed
+- **Consistent QR & Code Alignment Across All Themes:** Fixed `.friend-code-pill` width and concentric `16px → 10px` border radii across Home and Profile modals so the code box matches the exact width and corner radius of the QR frame and `Copy Code` / `Share` buttons.
+- **Clean Arcade Backdrop & High-Contrast End Screen:** Removed stray bokeh artifacts from the Arcade Pop lounge backdrop and upgraded the end-of-hand scoreboard for crisp readability across every theme.
+- **Automated Regression Tests:** Expanded `npm run test:ci` to **40/40** passing tests covering themes, avatar timer ring, foley SFX, lobby voice controls, ProfileModal layout, and QR alignment.
+
 ## [1.3.5] - 2026-12-25
 
 ### Improved & Fixed
