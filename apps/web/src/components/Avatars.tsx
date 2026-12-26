@@ -1,35 +1,178 @@
+import type { JSX } from 'preact';
+
 /**
- * Stylized circular vector portrait avatars for players & bots.
- * Lightweight inline SVG so zero raster images inflate the APK.
+ * 100% Non-Living Geometric & Symbolic Arcade Avatars (zero faces, animals, or living figures)
+ * plus full support for user-uploaded WebP, PNG, JPG, and animated GIF profile photos.
  */
 export const PORTRAIT_IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'] as const;
 export type PortraitId = (typeof PORTRAIT_IDS)[number];
 
-interface Palette {
+interface EmblemDef {
   bg: string;
-  skin: string;
-  hair: string;
-  shirt: string;
-  accent: string;
-  style: 'bun' | 'short' | 'glasses' | 'turban' | 'bob' | 'beard' | 'hood' | 'crown';
+  renderSymbol: () => JSX.Element;
 }
 
-const PORTRAITS: Record<PortraitId, Palette> = {
-  p1: { bg: '#263f7a', skin: '#e6b89c', hair: '#1d1b26', shirt: '#d8a23e', accent: '#f1e7d0', style: 'short' },
-  p2: { bg: '#6e2b32', skin: '#d9a17e', hair: '#18141c', shirt: '#2b5e4b', accent: '#f2ae3d', style: 'bun' },
-  p3: { bg: '#234f40', skin: '#c98e68', hair: '#1a1a22', shirt: '#9c3730', accent: '#f1e7d0', style: 'glasses' },
-  p4: { bg: '#3e2d5c', skin: '#e8bfa5', hair: '#231b2e', shirt: '#335c9c', accent: '#f2ae3d', style: 'bob' },
-  p5: { bg: '#5a3a22', skin: '#c48660', hair: '#181414', shirt: '#24486b', accent: '#f2ae3d', style: 'beard' },
-  p6: { bg: '#1e4254', skin: '#e0ad8d', hair: '#221c29', shirt: '#c2463a', accent: '#f1e7d0', style: 'turban' },
-  p7: { bg: '#2c303a', skin: '#d29976', hair: '#111318', shirt: '#49566e', accent: '#e2e8f0', style: 'hood' },
-  p8: { bg: '#4f1b2b', skin: '#ebcbb5', hair: '#191015', shirt: '#1a1d26', accent: '#f2ae3d', style: 'crown' }
+const EMBLEMS: Record<PortraitId, EmblemDef> = {
+  // 1. Imperial Crown
+  p1: {
+    bg: '#FFD13B',
+    renderSymbol: () => (
+      <g>
+        <path
+          d="M15 43 L13 23 L24 31 L32 17 L40 31 L51 23 L49 43 Z"
+          fill="#FF6B2C"
+          stroke="#15192B"
+          stroke-width="3"
+          stroke-linejoin="round"
+        />
+        <rect x="15" y="43" width="34" height="5" rx="2.5" fill="#FFF7E8" stroke="#15192B" stroke-width="2.6" />
+        <circle cx="32" cy="14" r="3" fill="#FFF7E8" stroke="#15192B" stroke-width="2.2" />
+      </g>
+    )
+  },
+  // 2. Faceted Diamond Gem
+  p2: {
+    bg: '#18C27C',
+    renderSymbol: () => (
+      <g>
+        <polygon
+          points="32,12 49,27 32,52 15,27"
+          fill="#FFF7E8"
+          stroke="#15192B"
+          stroke-width="3"
+          stroke-linejoin="round"
+        />
+        <polygon
+          points="32,12 41,27 32,52 23,27"
+          fill="#38BDF8"
+          stroke="#15192B"
+          stroke-width="2.4"
+          stroke-linejoin="round"
+        />
+        <line x1="15" y1="27" x2="49" y2="27" stroke="#15192B" stroke-width="2.4" />
+      </g>
+    )
+  },
+  // 3. Electric Lightning Bolt
+  p3: {
+    bg: '#7C4DFF',
+    renderSymbol: () => (
+      <g>
+        <polygon
+          points="36,11 18,34 30,34 26,53 46,29 34,29"
+          fill="#FFD13B"
+          stroke="#15192B"
+          stroke-width="3"
+          stroke-linejoin="round"
+        />
+      </g>
+    )
+  },
+  // 4. Eight-Point Geometric Star (Khatam / Rub el Hizb)
+  p4: {
+    bg: '#FF3E7F',
+    renderSymbol: () => (
+      <g>
+        <rect
+          x="19"
+          y="19"
+          width="26"
+          height="26"
+          rx="2"
+          fill="#FFD13B"
+          stroke="#15192B"
+          stroke-width="2.8"
+        />
+        <rect
+          x="19"
+          y="19"
+          width="26"
+          height="26"
+          rx="2"
+          fill="#FFD13B"
+          stroke="#15192B"
+          stroke-width="2.8"
+          transform="rotate(45 32 32)"
+        />
+        <circle cx="32" cy="32" r="6" fill="#FFF7E8" stroke="#15192B" stroke-width="2.6" />
+      </g>
+    )
+  },
+  // 5. Heraldic Shield Crest
+  p5: {
+    bg: '#38BDF8',
+    renderSymbol: () => (
+      <g>
+        <path
+          d="M32 12 L48 18 V32 C48 42 40 48 32 52 C24 48 16 42 16 32 V18 Z"
+          fill="#FFF7E8"
+          stroke="#15192B"
+          stroke-width="3"
+          stroke-linejoin="round"
+        />
+        <polygon points="32,20 40,31 32,42 24,31" fill="#FF6B2C" stroke="#15192B" stroke-width="2.4" stroke-linejoin="round" />
+      </g>
+    )
+  },
+  // 6. Precision Compass Rose
+  p6: {
+    bg: '#FFF7E8',
+    renderSymbol: () => (
+      <g>
+        <circle cx="32" cy="32" r="18" fill="none" stroke="#15192B" stroke-width="2.6" />
+        <polygon points="32,12 37,27 52,32 37,37 32,52 27,37 12,32 27,27" fill="#FF6B2C" stroke="#15192B" stroke-width="2.5" stroke-linejoin="round" />
+        <circle cx="32" cy="32" r="4.5" fill="#FFD13B" stroke="#15192B" stroke-width="2.2" />
+      </g>
+    )
+  },
+  // 7. Championship Trophy Cup
+  p7: {
+    bg: '#1CE8F5',
+    renderSymbol: () => (
+      <g>
+        <path
+          d="M21 16 H43 V27 C43 34 38 39 32 39 C26 39 21 34 21 27 Z"
+          fill="#FFD13B"
+          stroke="#15192B"
+          stroke-width="2.8"
+          stroke-linejoin="round"
+        />
+        <path d="M21 20 H15 C15 26 17 29 21 29" fill="none" stroke="#15192B" stroke-width="2.8" stroke-linecap="round" />
+        <path d="M43 20 H49 C49 26 47 29 43 29" fill="none" stroke="#15192B" stroke-width="2.8" stroke-linecap="round" />
+        <line x1="32" y1="39" x2="32" y2="46" stroke="#15192B" stroke-width="3" />
+        <rect x="23" y="45" width="18" height="5" rx="2.5" fill="#FF6B2C" stroke="#15192B" stroke-width="2.6" />
+      </g>
+    )
+  },
+  // 8. Geometric Hexagon Prism
+  p8: {
+    bg: '#FF6B2C',
+    renderSymbol: () => (
+      <g>
+        <polygon
+          points="32,12 49,22 49,42 32,52 15,42 15,22"
+          fill="#FFF7E8"
+          stroke="#15192B"
+          stroke-width="3"
+          stroke-linejoin="round"
+        />
+        <polygon
+          points="32,20 42,26 42,38 32,44 22,38 22,26"
+          fill="#FFD13B"
+          stroke="#15192B"
+          stroke-width="2.5"
+          stroke-linejoin="round"
+        />
+        <circle cx="32" cy="32" r="4" fill="#15192B" />
+      </g>
+    )
+  }
 };
 
 export function resolvePortraitId(avatarKey: string, fallbackIndex = 0): PortraitId {
   if ((PORTRAIT_IDS as readonly string[]).includes(avatarKey)) {
     return avatarKey as PortraitId;
   }
-  // Deterministic hash for legacy emoji/string keys
   let h = fallbackIndex;
   for (let i = 0; i < avatarKey.length; i++) {
     h = (h * 31 + avatarKey.charCodeAt(i)) >>> 0;
@@ -67,14 +210,14 @@ export function PortraitAvatar({
           height: `${size}px`,
           objectFit: 'cover',
           borderRadius: '50%',
-          border: '1.5px solid var(--t-accent)'
+          border: '2px solid #15192B'
         }}
       />
     );
   }
 
   const id = resolvePortraitId(avatarKey, seedIndex);
-  const p = PORTRAITS[id];
+  const emblem = EMBLEMS[id];
 
   return (
     <svg
@@ -85,76 +228,15 @@ export function PortraitAvatar({
       aria-hidden="true"
     >
       <defs>
-        <clipPath id={`clip-${id}-${seedIndex}`}>
-          <circle cx="32" cy="32" r="30" />
+        <clipPath id={`emblem-clip-${id}-${seedIndex}`}>
+          <circle cx="32" cy="32" r="29" />
         </clipPath>
       </defs>
-      <circle cx="32" cy="32" r="31" fill={p.bg} />
-      <g clip-path={`url(#clip-${id}-${seedIndex})`}>
-        {/* Subtle kantha stitch ring inside portrait */}
-        <circle cx="32" cy="32" r="27" fill="none" stroke={p.accent} stroke-width="0.8" stroke-dasharray="3 3" opacity="0.35" />
-
-        {/* Shoulders / tunic */}
-        <path d="M10 64 C12 49, 21 44, 32 44 C43 44, 52 49, 54 64 Z" fill={p.shirt} />
-        <path d="M26 44 L32 52 L38 44" fill="none" stroke={p.accent} stroke-width="1.8" opacity="0.8" />
-
-        {/* Neck */}
-        <rect x="27" y="36" width="10" height="10" rx="4" fill={p.skin} />
-
-        {/* Hair back for bun/bob */}
-        {p.style === 'bun' && <circle cx="32" cy="13" r="7" fill={p.hair} />}
-        {p.style === 'bob' && <path d="M18 28 C18 14, 46 14, 46 28 L46 40 L18 40 Z" fill={p.hair} />}
-        {p.style === 'hood' && <path d="M13 38 C13 12, 51 12, 51 38 L54 64 L10 64 Z" fill={p.shirt} opacity="0.85" />}
-
-        {/* Face */}
-        <ellipse cx="32" cy="28" rx="11.5" ry="13" fill={p.skin} />
-
-        {/* Hair front / headwear */}
-        {p.style === 'short' && (
-          <path d="M20 26 C20 14, 44 14, 44 26 C40 20, 26 19, 20 26 Z" fill={p.hair} />
-        )}
-        {p.style === 'bun' && (
-          <path d="M20 25 C21 15, 43 15, 44 25 C38 19, 26 19, 20 25 Z" fill={p.hair} />
-        )}
-        {p.style === 'glasses' && (
-          <path d="M20 24 C21 14, 43 14, 44 24 C39 19, 25 19, 20 24 Z" fill={p.hair} />
-        )}
-        {p.style === 'bob' && (
-          <path d="M20 25 C21 15, 43 15, 44 25 C39 19, 25 20, 20 25 Z" fill={p.hair} />
-        )}
-        {p.style === 'beard' && (
-          <>
-            <path d="M20 24 C21 14, 43 14, 44 24 C39 19, 25 19, 20 24 Z" fill={p.hair} />
-            <path d="M21 31 C22 41, 42 41, 43 31 C40 36, 24 36, 21 31 Z" fill={p.hair} />
-          </>
-        )}
-        {p.style === 'turban' && (
-          <path d="M18 24 C18 11, 46 11, 46 24 C39 20, 25 20, 18 24 Z" fill={p.accent} />
-        )}
-        {p.style === 'crown' && (
-          <>
-            <path d="M20 25 C21 15, 43 15, 44 25 C38 20, 26 20, 20 25 Z" fill={p.hair} />
-            <path d="M22 18 L25 11 L32 15 L39 11 L42 18 Z" fill={p.accent} />
-          </>
-        )}
-
-        {/* Eyes */}
-        <circle cx="27.5" cy="28" r="1.5" fill="#18181f" />
-        <circle cx="36.5" cy="28" r="1.5" fill="#18181f" />
-
-        {/* Glasses */}
-        {p.style === 'glasses' && (
-          <g fill="none" stroke={p.accent} stroke-width="1.4">
-            <circle cx="27.5" cy="28" r="3.6" />
-            <circle cx="36.5" cy="28" r="3.6" />
-            <line x1="31.1" y1="28" x2="32.9" y2="28" />
-          </g>
-        )}
-
-        {/* Gentle smile */}
-        <path d="M28.5 34 Q32 36.8 35.5 34" fill="none" stroke="#6b3e30" stroke-width="1.4" stroke-linecap="round" />
+      <circle cx="32" cy="32" r="29.5" fill={emblem.bg} />
+      <g clip-path={`url(#emblem-clip-${id}-${seedIndex})`}>
+        {emblem.renderSymbol()}
       </g>
-      <circle cx="32" cy="32" r="30.5" fill="none" stroke={p.accent} stroke-width="1.5" opacity="0.7" />
+      <circle cx="32" cy="32" r="29.5" fill="none" stroke="#15192B" stroke-width="3" />
     </svg>
   );
 }

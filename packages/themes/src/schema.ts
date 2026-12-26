@@ -1,3 +1,14 @@
+export type ThemeStyleVariant =
+  | 'arcade-pop'
+  | 'synthwave'
+  | 'horology-brass'
+  | 'monsoon'
+  | 'risograph';
+
+export type CardStyleId = ThemeStyleVariant;
+
+export type ThemePolarity = 'light' | 'dark' | 'saturated';
+
 export interface ThemeColors {
   tableBg: string;
   tableRadial: string;
@@ -33,7 +44,19 @@ export interface ThemeManifest {
   readonly author: string;
   readonly license: string;
   readonly description: string;
-  readonly cardBackStyle: 'lattice' | 'geometric' | 'nordic' | 'ichimatsu';
+  readonly styleVariant?: ThemeStyleVariant;
+  readonly cardStyle?: CardStyleId;
+  readonly polarity?: ThemePolarity;
+  readonly cardBackStyle:
+    | 'lattice'
+    | 'geometric'
+    | 'nordic'
+    | 'ichimatsu'
+    | 'arcade'
+    | 'synthwave'
+    | 'horology'
+    | 'monsoon'
+    | 'risograph';
   readonly fontDisplay: string;
   readonly fontBody: string;
   readonly colors: ThemeColors;
@@ -44,6 +67,66 @@ export interface ThemeManifest {
     trumpRevealHz?: number;
   };
 }
+
+export interface CardStyleOption {
+  readonly id: CardStyleId;
+  readonly name: string;
+  readonly nameBn: string;
+  readonly desc: string;
+}
+
+export const CARD_STYLE_OPTIONS: readonly CardStyleOption[] = [
+  {
+    id: 'arcade-pop',
+    name: 'Arcade Pop',
+    nameBn: 'আর্কেড পপ',
+    desc: 'Crisp bold indices, chunky bevels & playful clean pip art'
+  },
+  {
+    id: 'synthwave',
+    name: 'Synthwave',
+    nameBn: 'সিন্থওয়েভ',
+    desc: 'Cybernetic corner brackets, holographic trim & sharp geometry'
+  },
+  {
+    id: 'horology-brass',
+    name: 'Horology Brass',
+    nameBn: 'হরোলজি ব্রাস',
+    desc: 'Engraved watchmaker hairline frames & classic guilloché crests'
+  },
+  {
+    id: 'monsoon',
+    name: 'Monsoon Courtyard',
+    nameBn: 'মনসুন কোর্টইয়ার্ড',
+    desc: 'Soft ceramic cardstock, botanical calm & airy balanced pips'
+  },
+  {
+    id: 'risograph',
+    name: 'Risograph Zine',
+    nameBn: 'রিসোগ্রাফ জিন',
+    desc: 'Double-ruled zine print frame, condensed display rank & ink-press charm'
+  }
+];
+
+const VALID_STYLE_VARIANTS = new Set<ThemeStyleVariant>([
+  'arcade-pop',
+  'synthwave',
+  'horology-brass',
+  'monsoon',
+  'risograph'
+]);
+
+const VALID_BACK_STYLES = new Set<ThemeManifest['cardBackStyle']>([
+  'lattice',
+  'geometric',
+  'nordic',
+  'ichimatsu',
+  'arcade',
+  'synthwave',
+  'horology',
+  'monsoon',
+  'risograph'
+]);
 
 const SAFE_COLOR_RE = /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%deg]+\))$/;
 const SAFE_FONT_RE = /^[a-zA-Z0-9\s,'"-]+$/;
@@ -108,12 +191,24 @@ export function sanitizeThemeManifest(
     }
   }
 
+  const styleVariant =
+    typeof obj.styleVariant === 'string' && VALID_STYLE_VARIANTS.has(obj.styleVariant as ThemeStyleVariant)
+      ? (obj.styleVariant as ThemeStyleVariant)
+      : fallback.styleVariant ?? 'arcade-pop';
+
+  const cardStyle =
+    typeof obj.cardStyle === 'string' && VALID_STYLE_VARIANTS.has(obj.cardStyle as CardStyleId)
+      ? (obj.cardStyle as CardStyleId)
+      : fallback.cardStyle ?? styleVariant;
+
+  const polarity: ThemePolarity =
+    obj.polarity === 'light' || obj.polarity === 'dark' || obj.polarity === 'saturated'
+      ? obj.polarity
+      : fallback.polarity ?? 'dark';
+
   const backStyle =
-    obj.cardBackStyle === 'lattice' ||
-    obj.cardBackStyle === 'geometric' ||
-    obj.cardBackStyle === 'nordic' ||
-    obj.cardBackStyle === 'ichimatsu'
-      ? obj.cardBackStyle
+    typeof obj.cardBackStyle === 'string' && VALID_BACK_STYLES.has(obj.cardBackStyle as ThemeManifest['cardBackStyle'])
+      ? (obj.cardBackStyle as ThemeManifest['cardBackStyle'])
       : fallback.cardBackStyle;
 
   let assets: ThemeAssets | undefined;
@@ -154,6 +249,9 @@ export function sanitizeThemeManifest(
       author: isSafeString(obj.author, 60) ? obj.author.trim() : 'Community',
       license: isSafeString(obj.license, 40) ? obj.license.trim() : 'Unknown',
       description: isSafeString(obj.description, 200) ? obj.description.trim() : '',
+      styleVariant,
+      cardStyle,
+      polarity,
       cardBackStyle: backStyle,
       fontDisplay,
       fontBody,

@@ -1,6 +1,6 @@
-import type { ThemeManifest } from './schema.js';
+import type { CardStyleId, ThemeManifest } from './schema.js';
 
-/** High-contrast metallic 4-color suits for matte-black cards */
+/** High-contrast 4-color suits for dark card faces */
 export const FOUR_COLOR_SUITS = {
   S: '#eef2f8', // Brushed Silver-White
   H: '#f25c54', // Ruby Red
@@ -8,72 +8,166 @@ export const FOUR_COLOR_SUITS = {
   C: '#4ade80'  // Emerald Green
 } as const;
 
-export const CLEAN_CLASSIC_THEME: ThemeManifest = {
-  id: 'clean-classic',
-  name: 'Royal Gold & Obsidian',
-  nameBn: 'রয়্যাল গোল্ড (ক্লাসিক)',
-  version: '2.1.0',
+/** High-contrast 4-color suits for light/white/cream card faces */
+export const FOUR_COLOR_SUITS_LIGHT = {
+  S: '#15192b', // Deep Ink
+  H: '#d92d3a', // Crimson Red
+  D: '#1e5eff', // Royal Cobalt
+  C: '#0f8a54'  // Botanical Emerald
+} as const;
+
+export const ARCADE_POP_THEME: ThemeManifest = {
+  id: 'arcade-pop',
+  name: 'Arcade Pop 29',
+  nameBn: 'আর্কেড পপ ২৯',
+  version: '3.1.0',
   author: 'Twenty-Nine Project',
   license: 'MIT',
-  description: 'Deep royal obsidian table with luminous golden-yellow accents and matte-black foil cards.',
-  cardBackStyle: 'lattice',
-  fontDisplay: '"Cormorant Garamond", Georgia, serif',
-  fontBody: '"DM Sans", system-ui, -apple-system, sans-serif',
+  description: 'Vibrant arcade pop colors on a sleek dark charcoal-slate arena with chunky tactile cards.',
+  styleVariant: 'arcade-pop',
+  cardStyle: 'arcade-pop',
+  polarity: 'saturated',
+  cardBackStyle: 'arcade',
+  fontDisplay: '"Fredoka", "Nunito", system-ui, sans-serif',
+  fontBody: '"Nunito", "DM Sans", system-ui, -apple-system, sans-serif',
   colors: {
-    tableBg: '#090a0e',
-    tableRadial: '#191b24',
-    tableBorder: '#e8b93155',
-    surface: '#11131b',
-    surfaceMuted: '#1a1d28',
-    text: '#f7efd8',
-    textMuted: '#bfb49a',
-    accent: '#f0c038',
-    accentText: '#111217',
-    danger: '#e5534b',
-    cardFace: '#111318',
-    cardBorder: '#464234',
-    cardBackBg: '#1c1810',
-    cardBackPattern: '#7d5f19',
-    cardBackAccent: '#f0c038',
-    suitBlack: '#eef2f8',
-    suitRed: '#ff5e56'
+    tableBg: '#191D3A',
+    tableRadial: '#282F5E',
+    tableBorder: '#15192B',
+    surface: '#FFF7E8',
+    surfaceMuted: '#FCEFD6',
+    text: '#15192B',
+    textMuted: '#3D4566',
+    accent: '#FF6B2C',
+    accentText: '#FFFFFF',
+    danger: '#E63946',
+    cardFace: '#FFFFFF',
+    cardBorder: '#15192B',
+    cardBackBg: '#FF6B2C',
+    cardBackPattern: '#FFD13B',
+    cardBackAccent: '#15192B',
+    suitBlack: '#15192B',
+    suitRed: '#E63946'
   },
   sounds: {
-    cardPlayHz: 220,
-    trickWinHz: 587,
-    trumpRevealHz: 392
+    cardPlayHz: 280,
+    trickWinHz: 620,
+    trumpRevealHz: 440
   }
 };
 
-export const DARK_ON_SILVER_THEME: ThemeManifest = {
-  id: 'dark-on-silver',
-  name: 'Kantha Crimson',
-  nameBn: 'কাঁথা লাল',
-  version: '2.0.0',
+export const SYNTHWAVE_THEME: ThemeManifest = {
+  id: 'synthwave',
+  name: 'Synthwave Card Club',
+  nameBn: 'সিন্থওয়েভ ক্লাব',
+  version: '3.0.0',
   author: 'Twenty-Nine Project',
   license: 'MIT',
-  description: 'Warm stitched crimson cloth with matte-black silver-foil cards.',
-  cardBackStyle: 'geometric',
+  description: 'After-hours plum-indigo esports tabletop with holographic cyan & magenta neon foil.',
+  styleVariant: 'synthwave',
+  cardStyle: 'synthwave',
+  polarity: 'dark',
+  cardBackStyle: 'synthwave',
+  fontDisplay: '"Chakra Petch", "DM Sans", system-ui, sans-serif',
+  fontBody: '"DM Sans", system-ui, -apple-system, sans-serif',
+  colors: {
+    tableBg: '#090717',
+    tableRadial: '#1C143D',
+    tableBorder: '#1CE8F566',
+    surface: '#161130',
+    surfaceMuted: '#221B46',
+    text: '#F4F1FF',
+    textMuted: '#BFB7E6',
+    accent: '#1CE8F5',
+    accentText: '#090717',
+    danger: '#FF3CAC',
+    cardFace: '#120E26',
+    cardBorder: '#1CE8F588',
+    cardBackBg: '#1A1038',
+    cardBackPattern: '#FF3CAC',
+    cardBackAccent: '#1CE8F5',
+    suitBlack: '#1CE8F5',
+    suitRed: '#FF3CAC'
+  },
+  sounds: {
+    cardPlayHz: 245,
+    trickWinHz: 660,
+    trumpRevealHz: 415
+  }
+};
+
+export const HOROLOGY_BRASS_THEME: ThemeManifest = {
+  id: 'horology-brass',
+  name: 'Horology Brass Salon',
+  nameBn: 'হরোলজি ব্রাস',
+  version: '3.0.0',
+  author: 'Twenty-Nine Project',
+  license: 'MIT',
+  description: 'Swiss watchmaker slate, brushed aged brass chronograph bezel, and engraved ivory cards.',
+  styleVariant: 'horology-brass',
+  cardStyle: 'horology-brass',
+  polarity: 'dark',
+  cardBackStyle: 'horology',
   fontDisplay: '"Cormorant Garamond", Georgia, serif',
   fontBody: '"DM Sans", system-ui, -apple-system, sans-serif',
   colors: {
-    tableBg: '#35100f',
-    tableRadial: '#8c3330',
-    tableBorder: '#f1e7d066',
-    surface: '#3d1514',
-    surfaceMuted: '#57201e',
-    text: '#f5ead6',
-    textMuted: '#dfc0b8',
-    accent: '#f2ae3d',
-    accentText: '#1e1010',
-    danger: '#ff6b6b',
-    cardFace: '#121418',
-    cardBorder: '#4a3d3d',
-    cardBackBg: '#1b2a52',
-    cardBackPattern: '#2b4380',
-    cardBackAccent: '#f2ae3d',
-    suitBlack: '#eef2f8',
-    suitRed: '#ff6a5c'
+    tableBg: '#101215',
+    tableRadial: '#22262E',
+    tableBorder: '#D4A85366',
+    surface: '#1A1D23',
+    surfaceMuted: '#252932',
+    text: '#EFE9DA',
+    textMuted: '#B3AA99',
+    accent: '#D4A853',
+    accentText: '#141618',
+    danger: '#D45252',
+    cardFace: '#F7F1E3',
+    cardBorder: '#B88F42',
+    cardBackBg: '#1A1D24',
+    cardBackPattern: '#8E6D2F',
+    cardBackAccent: '#D4A853',
+    suitBlack: '#181A1F',
+    suitRed: '#B53838'
+  },
+  sounds: {
+    cardPlayHz: 210,
+    trickWinHz: 554,
+    trumpRevealHz: 370
+  }
+};
+
+export const MONSOON_COURTYARD_THEME: ThemeManifest = {
+  id: 'monsoon',
+  name: 'Monsoon Courtyard',
+  nameBn: 'মনসুন কোর্টইয়ার্ড',
+  version: '3.0.0',
+  author: 'Twenty-Nine Project',
+  license: 'MIT',
+  description: 'Sun-washed celadon limestone, botanical pine ink, lotus rose, and calm courtyard ripples.',
+  styleVariant: 'monsoon',
+  cardStyle: 'monsoon',
+  polarity: 'light',
+  cardBackStyle: 'monsoon',
+  fontDisplay: '"Cormorant Garamond", Georgia, serif',
+  fontBody: '"DM Sans", system-ui, -apple-system, sans-serif',
+  colors: {
+    tableBg: '#DCE3D2',
+    tableRadial: '#EDF0E6',
+    tableBorder: '#1F423733',
+    surface: '#FAFBF6',
+    surfaceMuted: '#E5EADC',
+    text: '#1F4237',
+    textMuted: '#496358',
+    accent: '#1F4237',
+    accentText: '#F6F8F2',
+    danger: '#C8525E',
+    cardFace: '#FAFBF6',
+    cardBorder: '#B9C7B1',
+    cardBackBg: '#1F4237',
+    cardBackPattern: '#3B6353',
+    cardBackAccent: '#D4A853',
+    suitBlack: '#1F4237',
+    suitRed: '#C8525E'
   },
   sounds: {
     cardPlayHz: 196,
@@ -82,98 +176,86 @@ export const DARK_ON_SILVER_THEME: ThemeManifest = {
   }
 };
 
-export const NORDIC_VAMPIRE_THEME: ThemeManifest = {
-  id: 'nordic-vampire',
-  name: 'Kantha Moss',
-  nameBn: 'কাঁথা সবুজ (জেন)',
-  version: '2.0.0',
+export const RISOGRAPH_ZINE_THEME: ThemeManifest = {
+  id: 'risograph',
+  name: 'Risograph Zine 29',
+  nameBn: 'রিসোগ্রাফ জিন ২৯',
+  version: '3.0.0',
   author: 'Twenty-Nine Project',
   license: 'MIT',
-  description: 'Serene emerald Kantha cloth with matte-black silver-foil cards.',
-  cardBackStyle: 'nordic',
-  fontDisplay: '"Cormorant Garamond", Georgia, serif',
+  description: 'Newsprint broadsheet energy with fluorescent crimson & cobalt risograph overprint cards.',
+  styleVariant: 'risograph',
+  cardStyle: 'risograph',
+  polarity: 'light',
+  cardBackStyle: 'risograph',
+  fontDisplay: '"Anton", "DM Sans", sans-serif',
   fontBody: '"DM Sans", system-ui, -apple-system, sans-serif',
   colors: {
-    tableBg: '#0e241b',
-    tableRadial: '#2f6049',
-    tableBorder: '#f1e7d066',
-    surface: '#122c21',
-    surfaceMuted: '#1c4232',
-    text: '#f1e7d0',
-    textMuted: '#a9cbb9',
-    accent: '#f2ae3d',
-    accentText: '#101d17',
-    danger: '#e5534b',
-    cardFace: '#121418',
-    cardBorder: '#34473e',
-    cardBackBg: '#7a221d',
-    cardBackPattern: '#b8372f',
-    cardBackAccent: '#f1e7d0',
-    suitBlack: '#e8edf5',
-    suitRed: '#f25c54'
+    tableBg: '#E4D6BD',
+    tableRadial: '#F1E7D3',
+    tableBorder: '#17130F',
+    surface: '#FBF5E8',
+    surfaceMuted: '#EAE0CC',
+    text: '#17130F',
+    textMuted: '#5A4F43',
+    accent: '#C8261C',
+    accentText: '#FBF5E8',
+    danger: '#C8261C',
+    cardFace: '#FBF5E8',
+    cardBorder: '#17130F',
+    cardBackBg: '#C8261C',
+    cardBackPattern: '#97180F',
+    cardBackAccent: '#FFD45E',
+    suitBlack: '#17130F',
+    suitRed: '#C8261C'
   },
   sounds: {
-    cardPlayHz: 174,
-    trickWinHz: 440,
-    trumpRevealHz: 311
+    cardPlayHz: 235,
+    trickWinHz: 587,
+    trumpRevealHz: 392
   }
 };
 
-const ICHIMATSU_SVG =
-  "data:image/svg+xml," +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#0b0f10"/><rect width="12" height="12" fill="#1b9c6e"/><rect x="12" y="12" width="12" height="12" fill="#1b9c6e"/></svg>'
-  );
+/** Default theme for new & returning players */
+export const DEFAULT_THEME: ThemeManifest = ARCADE_POP_THEME;
 
-export const SLAYER_CORPS_THEME: ThemeManifest = {
-  id: 'slayer-corps',
-  name: 'Slayer Corps (Anime)',
-  nameBn: 'স্লেয়ার কর্পস (অ্যানিমে)',
-  version: '1.0.0',
-  author: 'Twenty-Nine Project',
-  license: 'MIT',
-  description: 'Emerald & obsidian ichimatsu haori card backs with crimson flame & wisteria accents.',
-  cardBackStyle: 'ichimatsu',
-  fontDisplay: '"Cormorant Garamond", Georgia, serif',
-  fontBody: '"DM Sans", system-ui, -apple-system, sans-serif',
-  colors: {
-    tableBg: '#0b0a14',
-    tableRadial: '#26183b',
-    tableBorder: '#27d39766',
-    surface: '#141122',
-    surfaceMuted: '#201a36',
-    text: '#f5f0ff',
-    textMuted: '#b8a8d8',
-    accent: '#27d397',
-    accentText: '#091410',
-    danger: '#ff4d6d',
-    cardFace: '#12101c',
-    cardBorder: '#27d39788',
-    cardBackBg: '#0b0f10',
-    cardBackPattern: '#1b9c6e',
-    cardBackAccent: '#ff4d6d',
-    suitBlack: '#e8fdf5',
-    suitRed: '#ff4d6d'
-  },
-  assets: {
-    cardBackImage: ICHIMATSU_SVG
-  },
-  sounds: {
-    cardPlayHz: 260,
-    trickWinHz: 660,
-    trumpRevealHz: 440
-  }
-};
+/** Backwards-compatible alias for legacy imports/tests */
+export const CLEAN_CLASSIC_THEME: ThemeManifest = DEFAULT_THEME;
 
 export const BUILTIN_THEMES: readonly ThemeManifest[] = [
-  CLEAN_CLASSIC_THEME,
-  DARK_ON_SILVER_THEME,
-  NORDIC_VAMPIRE_THEME,
-  SLAYER_CORPS_THEME
+  ARCADE_POP_THEME,
+  SYNTHWAVE_THEME,
+  HOROLOGY_BRASS_THEME,
+  MONSOON_COURTYARD_THEME,
+  RISOGRAPH_ZINE_THEME
 ];
 
-export function applyThemeCssVars(theme: ThemeManifest, root: HTMLElement = document.documentElement): void {
+/** Returns true when a hex color is perceived as light (for choosing 4-color suit contrast) */
+export function isLightHexColor(hex: string): boolean {
+  const m = /^#([0-9a-fA-F]{6})$/.exec(hex.trim());
+  if (!m) return false;
+  const n = parseInt(m[1]!, 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  return lum > 150;
+}
+
+export function applyThemeCssVars(
+  theme: ThemeManifest,
+  cardStyleOverride?: CardStyleId | null,
+  root: HTMLElement = document.documentElement
+): void {
   const c = theme.colors;
+  const styleVariant = theme.styleVariant ?? 'arcade-pop';
+  const cardStyle = cardStyleOverride ?? theme.cardStyle ?? styleVariant;
+  const polarity = theme.polarity ?? (isLightHexColor(c.surface) ? 'light' : 'dark');
+
+  root.dataset.themeStyle = styleVariant;
+  root.dataset.cardStyle = cardStyle;
+  root.dataset.polarity = polarity;
+
   root.style.setProperty('--t-table-bg', c.tableBg);
   root.style.setProperty('--t-table-radial', c.tableRadial);
   root.style.setProperty('--t-table-border', c.tableBorder);
@@ -194,6 +276,19 @@ export function applyThemeCssVars(theme: ThemeManifest, root: HTMLElement = docu
   root.style.setProperty('--t-font-display', theme.fontDisplay);
   root.style.setProperty('--t-font-body', theme.fontBody);
 
+  // Adaptive table ink (for elements floating directly on the table canvas)
+  const tableIsLight = isLightHexColor(c.tableRadial) || isLightHexColor(c.tableBg);
+  root.style.setProperty('--t-table-ink', tableIsLight ? '#17130F' : '#FFF7E8');
+  root.style.setProperty('--t-table-ink-muted', tableIsLight ? 'rgba(23, 19, 15, 0.72)' : 'rgba(255, 247, 232, 0.76)');
+  root.style.setProperty(
+    '--t-table-chip-bg',
+    tableIsLight ? 'rgba(255, 255, 255, 0.78)' : 'rgba(12, 16, 30, 0.62)'
+  );
+  root.style.setProperty(
+    '--t-table-chip-border',
+    tableIsLight ? 'rgba(23, 19, 15, 0.24)' : 'rgba(255, 255, 255, 0.22)'
+  );
+
   if (theme.assets?.cardBackImage) {
     root.style.setProperty('--t-card-back-image', `url("${theme.assets.cardBackImage}")`);
   } else {
@@ -203,7 +298,7 @@ export function applyThemeCssVars(theme: ThemeManifest, root: HTMLElement = docu
   if (theme.assets?.tableBgImage) {
     root.style.setProperty(
       '--t-table-bg-image',
-      `linear-gradient(rgba(8, 9, 14, 0.62), rgba(8, 9, 14, 0.72)), url("${theme.assets.tableBgImage}")`
+      `linear-gradient(rgba(8, 9, 14, 0.56), rgba(8, 9, 14, 0.68)), url("${theme.assets.tableBgImage}")`
     );
   } else {
     root.style.removeProperty('--t-table-bg-image');

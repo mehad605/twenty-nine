@@ -75,12 +75,12 @@ export const STRINGS = {
     offlineJoinQr: 'Join Offline (QR / Text Code)',
     offlineTip: 'Works on the same Wi-Fi or phone hotspot with mobile data OFF. Laptops can copy/paste the T29-... text code instead of scanning QR.',
     emotes: {
-      NICE: 'Nice!',
-      OOPS: 'Oops!',
-      GOOD_LUCK: 'Good luck!',
-      WELL_PLAYED: 'Well played!',
-      THINKING: 'Thinking...',
-      LAUGH: 'Haha!'
+      NICE: '🔥 Clutch!',
+      OOPS: '😅 Whoops!',
+      GOOD_LUCK: '⚡ Let’s go!',
+      WELL_PLAYED: '👏 Big brain!',
+      THINKING: '🤔 Plotting...',
+      LAUGH: '😂 Too easy!'
     }
   },
   bn: {
@@ -157,12 +157,12 @@ export const STRINGS = {
     offlineJoinQr: 'অফলাইন যোগ দিন (QR / টেক্সট কোড)',
     offlineTip: 'ইন্টারনেট ছাড়াই একই ওয়াই-ফাই বা হটস্পটে চলে। ল্যাপটপে QR-এর বদলে T29-... টেক্সট কোড কপি-পেস্ট করুন।',
     emotes: {
-      NICE: 'দারুণ!',
-      OOPS: 'উফ!',
-      GOOD_LUCK: 'শুভকামনা!',
-      WELL_PLAYED: 'চমৎকার চাল!',
-      THINKING: 'ভাবছি...',
-      LAUGH: 'হাহা!'
+      NICE: '🔥 দারুণ চাল!',
+      OOPS: '😅 উফফ!',
+      GOOD_LUCK: '⚡ চলো খেলি!',
+      WELL_PLAYED: '👏 শাবাশ!',
+      THINKING: '🤔 ভাবছি...',
+      LAUGH: '😂 একদম সহজ!'
     }
   }
 } as const;

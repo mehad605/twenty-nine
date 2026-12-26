@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CLEAN_CLASSIC_THEME, sanitizeThemeManifest } from '@twenty9/themes';
+import { BUILTIN_THEMES, CARD_STYLE_OPTIONS, CLEAN_CLASSIC_THEME, DEFAULT_THEME, sanitizeThemeManifest } from '@twenty9/themes';
 
 const ROOT = resolve(__dirname, '../../..');
 const read = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
@@ -118,5 +118,73 @@ describe('Web & Android Critical Regression Guards', () => {
     ]) {
       expect(existsSync(resolve(ROOT, rel))).toBe(true);
     }
+  });
+
+  it('ships the 5 curated themes with Arcade Pop 29 as default and 5 mix-and-match card styles', () => {
+    expect(DEFAULT_THEME.id).toBe('arcade-pop');
+    expect(BUILTIN_THEMES.map((t) => t.id)).toEqual([
+      'arcade-pop',
+      'synthwave',
+      'horology-brass',
+      'monsoon',
+      'risograph'
+    ]);
+    expect(CARD_STYLE_OPTIONS.map((c) => c.id)).toEqual([
+      'arcade-pop',
+      'synthwave',
+      'horology-brass',
+      'monsoon',
+      'risograph'
+    ]);
+
+    const custom = sanitizeThemeManifest(
+      {
+        id: 'mix-match-test',
+        name: 'Arcade Riso Mix',
+        styleVariant: 'arcade-pop',
+        cardStyle: 'risograph',
+        colors: { accent: '#FF6B2C' }
+      },
+      DEFAULT_THEME
+    );
+    expect(custom.ok).toBe(true);
+    if (custom.ok) {
+      expect(custom.theme.styleVariant).toBe('arcade-pop');
+      expect(custom.theme.cardStyle).toBe('risograph');
+    }
+  });
+
+  it('includes the universal chronograph clock-table timer bezel, clean hero card fan, and foley SFX', () => {
+    const tableSrc = read('apps/web/src/components/TableView.tsx');
+    const cardSrc = read('apps/web/src/components/CardView.tsx');
+    const audioSrc = read('apps/web/src/audioFx.ts');
+
+    expect(tableSrc).toContain('AvatarTimerRing');
+    expect(tableSrc).toContain('arena-table-oval');
+    expect(tableSrc).toContain('requestAnimationFrame(frame)');
+    expect(tableSrc).toContain('Math.ceil(totalSeconds * 0.25)');
+    expect(cardSrc).toContain('HeroCardFan');
+    expect(cardSrc).not.toContain('J=3');
+    expect(audioSrc).toContain('export function playRiffleShuffle');
+    expect(audioSrc).toContain('export function playCardDeal');
+    for (const sfx of [
+      'apps/web/public/sfx/card-shuffle.mp3',
+      'apps/web/public/sfx/card-deal-1.mp3',
+      'apps/web/public/sfx/card-place.mp3',
+      'apps/web/public/sfx/card-sweep.mp3',
+      'apps/web/public/sfx/card-fan.mp3'
+    ]) {
+      expect(existsSync(resolve(ROOT, sfx))).toBe(true);
+    }
+    const lobbySrc = read('apps/web/src/components/LobbyView.tsx');
+    const appSrc = read('apps/web/src/App.tsx');
+    const avatarsSrc = read('apps/web/src/components/Avatars.tsx');
+    expect(lobbySrc).toContain('onToggleMic');
+    expect(lobbySrc).toContain('onToggleMasterMute');
+    expect(lobbySrc).toContain('lobby-av-audio');
+    expect(appSrc).toContain('voiceState={voiceState}');
+    expect(appSrc).toContain("window.addEventListener('popstate'");
+    expect(appSrc).toContain('window.history.pushState');
+    expect(avatarsSrc).toContain('const EMBLEMS');
   });
 });

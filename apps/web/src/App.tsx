@@ -10,8 +10,9 @@ import type {
 } from '@twenty9/protocol';
 import {
   BUILTIN_THEMES,
-  CLEAN_CLASSIC_THEME,
+  DEFAULT_THEME,
   applyThemeCssVars,
+  type CardStyleId,
   type ThemeManifest
 } from '@twenty9/themes';
 import {
@@ -43,7 +44,7 @@ import {
   type TableControllerListener,
   type VoiceState
 } from '@twenty9/net';
-import { playBidTap, playCardToss, playTrickWin, playTrumpReveal, triggerHaptic } from './audioFx.js';
+import { playBidTap, playCardToss, playTrickWin, playTrumpReveal, preloadCardSfx, triggerHaptic } from './audioFx.js';
 import { processAvatarFile } from './avatarUpload.js';
 import { STRINGS, type Lang } from './i18n.js';
 import { LobbyView } from './components/LobbyView.js';
@@ -57,6 +58,7 @@ import {
 } from './components/Modals.js';
 import { QrScannerModal, extractRoomCodeFromQr } from './components/QrScannerModal.js';
 import { TableView } from './components/TableView.js';
+import { HeroCardFan } from './components/CardView.js';
 import { PortraitAvatar } from './components/Avatars.js';
 import {
   IconBook,
@@ -65,6 +67,7 @@ import {
   IconGlobe,
   IconInfo,
   IconPalette,
+  IconQr,
   IconUsers,
   IconWifi
 } from './components/Icons.js';
@@ -75,6 +78,7 @@ const PREFS_KEY = 'twenty9.prefs.v1';
 interface UserPrefs {
   lang: Lang;
   themeId: string;
+  cardStyle: CardStyleId | null;
   fourColor: boolean;
   soundOn: boolean;
   vibrateOn: boolean;
@@ -87,7 +91,8 @@ function loadPrefs(): UserPrefs {
       const p = JSON.parse(raw) as Partial<UserPrefs>;
       return {
         lang: p.lang === 'bn' ? 'bn' : 'en',
-        themeId: typeof p.themeId === 'string' ? p.themeId : CLEAN_CLASSIC_THEME.id,
+        themeId: typeof p.themeId === 'string' ? p.themeId : DEFAULT_THEME.id,
+        cardStyle: typeof p.cardStyle === 'string' ? (p.cardStyle as CardStyleId) : null,
         fourColor: Boolean(p.fourColor),
         soundOn: p.soundOn !== false,
         vibrateOn: p.vibrateOn !== false
@@ -98,7 +103,8 @@ function loadPrefs(): UserPrefs {
   }
   return {
     lang: 'en',
-    themeId: CLEAN_CLASSIC_THEME.id,
+    themeId: DEFAULT_THEME.id,
+    cardStyle: null,
     fourColor: false,
     soundOn: true,
     vibrateOn: true
@@ -128,13 +134,15 @@ export function App() {
 
   const [notice, setNotice] = useState<string>('');
   const [creatingTableMsg, setCreatingTableMsg] = useState<string>('');
-  const [modal, setModal] = useState<'none' | 'tutorial' | 'themes' | 'profile' | 'friends' | 'settings' | 'host' | 'join'>('none');
+  const [modal, setModal] = useState<'none' | 'tutorial' | 'themes' | 'profile' | 'friends' | 'settings' | 'lan' | 'join'>('none');
   const [showHomeAvatarMenu, setShowHomeAvatarMenu] = useState<boolean>(false);
   const [qrScanTarget, setQrScanTarget] = useState<'none' | 'room' | 'offline-offer'>('none');
   const [p2pPresence, setP2pPresence] = useState<Record<string, FriendStatusView>>({});
   const [cloudPresence, setCloudPresence] = useState<Record<string, FriendStatusView>>({});
   const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
   const [cloudFriendCode, setCloudFriendCode] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'failed'>('idle');
+  const [homeQrUrl, setHomeQrUrl] = useState<string>('');
   const friendChannelsRef = useRef<Map<string, FriendChannelHandle>>(new Map());
   const cloudRef = useRef<CloudSyncManager | null>(null);
   const applyingRemoteSyncRef = useRef<boolean>(false);
@@ -203,17 +211,19 @@ export function App() {
 
   const allThemes = useMemo(() => [...BUILTIN_THEMES, ...customThemes], [customThemes]);
   const activeTheme = useMemo(
-    () => allThemes.find((t) => t.id === prefs.themeId) ?? CLEAN_CLASSIC_THEME,
+    () => allThemes.find((t) => t.id === prefs.themeId) ?? DEFAULT_THEME,
     [allThemes, prefs.themeId]
   );
+  const activeCardStyle: CardStyleId =
+    prefs.cardStyle ?? activeTheme.cardStyle ?? activeTheme.styleVariant ?? 'arcade-pop';
   const themeRef = useRef(activeTheme);
   themeRef.current = activeTheme;
 
   const t = STRINGS[prefs.lang];
 
   useEffect(() => {
-    applyThemeCssVars(activeTheme);
-  }, [activeTheme]);
+    applyThemeCssVars(activeTheme, prefs.cardStyle);
+  }, [activeTheme, prefs.cardStyle]);
 
   useEffect(() => {
     try {
@@ -241,6 +251,9 @@ export function App() {
         if (!user) {
           setCloudFriendCode(null);
           setCloudPresence({});
+          setSyncStatus('idle');
+        } else {
+          setSyncStatus('synced');
         }
       },
       onProfileSynced: (row) => {
@@ -315,14 +328,18 @@ export function App() {
   // Debounced cloud sync whenever nickname, avatar, or theme changes while signed in
   useEffect(() => {
     if (!cloudUser || applyingRemoteSyncRef.current) return;
+    setSyncStatus('syncing');
     if (profileSyncTimerRef.current) clearTimeout(profileSyncTimerRef.current);
     profileSyncTimerRef.current = setTimeout(() => {
-      void cloudRef.current?.syncProfile({
-        nickname: profile.identity.nickname,
-        avatar: profile.identity.avatar,
-        activeThemeId: prefs.themeId,
-        customThemes
-      });
+      void (cloudRef.current
+        ?.syncProfile({
+          nickname: profile.identity.nickname,
+          avatar: profile.identity.avatar,
+          activeThemeId: prefs.themeId,
+          customThemes
+        })
+        .then(() => setSyncStatus('synced'))
+        .catch(() => setSyncStatus('failed')));
     }, 600);
     return () => {
       if (profileSyncTimerRef.current) clearTimeout(profileSyncTimerRef.current);
@@ -560,7 +577,7 @@ export function App() {
           if (copy[seat] === emote) delete copy[seat];
           return copy;
         });
-      }, 2400);
+      }, 3400);
     },
     onNotice: (msg) => setNotice(msg),
     onHostLost: (cp) => {
@@ -939,10 +956,45 @@ export function App() {
   };
 
   useEffect(() => {
-    if (lobby && (modal === 'host' || modal === 'join')) {
+    if (lobby && (modal === 'lan' || modal === 'join')) {
       setModal('none');
     }
   }, [lobby, modal]);
+
+  // Browser Back button navigation (history.pushState + popstate) so Back navigates in-app instead of exiting
+  const navDepth =
+    (lobby ? 1 : 0) + (view ? 1 : 0) + (modal !== 'none' || qrScanTarget !== 'none' ? 1 : 0);
+  const prevNavDepthRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.history?.pushState) return;
+    if (navDepth > prevNavDepthRef.current) {
+      window.history.pushState({ t29Depth: navDepth }, '');
+    }
+    prevNavDepthRef.current = navDepth;
+  }, [navDepth]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (qrScanTarget !== 'none') {
+        setQrScanTarget('none');
+        return;
+      }
+      if (showHomeAvatarMenu) {
+        setShowHomeAvatarMenu(false);
+        return;
+      }
+      if (modal !== 'none') {
+        setModal('none');
+        return;
+      }
+      if (lobby || view) {
+        cleanupSession(true);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [qrScanTarget, showHomeAvatarMenu, modal, lobby, view]);
 
   // Android hardware back button handler (called by MainActivity.java)
   useEffect(() => {
@@ -1147,6 +1199,7 @@ export function App() {
           view={view}
           isHost={isHost}
           theme={activeTheme}
+          cardStyle={activeCardStyle}
           fourColor={prefs.fourColor}
           soundOn={prefs.soundOn}
           vibrateOn={prefs.vibrateOn}
@@ -1194,6 +1247,10 @@ export function App() {
           lobby={lobby}
           isHost={isHost}
           mySeat={mySeat}
+          voiceState={voiceState}
+          onToggleMic={() => void voiceRef.current?.toggleMic()}
+          onToggleMasterMute={() => voiceRef.current?.toggleMasterMute()}
+          onTogglePeerMute={(peerId) => voiceRef.current?.togglePeerMute(peerId)}
           friends={profile.friends}
           friendPresence={friendPresence}
           onInviteFriend={(friend) => void handleInviteFriend(friend)}
@@ -1224,29 +1281,86 @@ export function App() {
     );
   }
 
+  const onlineFriendCount = profile.friends.filter(
+    (f) => Boolean((friendPresence[f.playerId] ?? friendPresence[f.pairSecret])?.online)
+  ).length;
+  const nativeLan = isNativeLanAvailable();
+
+  const myHomeFriendCode = cloudFriendCode || createFriendCode(profile);
+  useEffect(() => {
+    void QRCode.toDataURL(myHomeFriendCode, { width: 108, margin: 1 }).then(setHomeQrUrl).catch(() => {});
+  }, [myHomeFriendCode]);
+
+  const syncLabel = !cloudUser
+    ? 'Sign In / Sync'
+    : syncStatus === 'syncing'
+      ? 'Syncing…'
+      : syncStatus === 'failed'
+        ? 'Sync Failed'
+        : 'Synced';
+
+  const syncDotClass = !cloudUser
+    ? ''
+    : syncStatus === 'failed'
+      ? 'offline'
+      : syncStatus === 'syncing'
+        ? 'in_game'
+        : 'online';
+
   return (
-    <div class="home-shell">
+    <div class="home-shell" onPointerDown={() => preloadCardSfx()}>
       <header class="top-app-bar">
         <div class="brand-lockup">
           <span class="brand-mark">29</span>
-          <span class="brand-wordmark">Twenty-Nine</span>
+          <div class="brand-stack">
+            <span class="brand-wordmark">Twenty-Nine</span>
+            <span class="brand-sub">4-Player Trick Arena</span>
+          </div>
         </div>
         <div class="top-bar-actions">
           <button
             type="button"
-            class="lang-pill"
-            title="Settings"
-            onClick={() => setModal('settings')}
+            class="top-pill-btn"
+            title="Look & Feel (Themes & Card Styles)"
+            onClick={() => setModal('themes')}
           >
-            ⚙ Settings
+            <IconPalette size={15} />
+            <span class="hide-xs">Look &amp; Feel</span>
           </button>
           <button
             type="button"
-            class="top-profile-btn"
-            title="My Profile"
+            class="top-pill-btn"
+            title="Help & Rules"
+            onClick={() => setModal('tutorial')}
+          >
+            <IconBook size={15} />
+            <span class="hide-xs">Help</span>
+          </button>
+          <button
+            type="button"
+            class="top-pill-btn"
+            title="Settings"
+            onClick={() => setModal('settings')}
+          >
+            <span>⚙</span>
+            <span class="hide-xs">Settings</span>
+          </button>
+          <button
+            type="button"
+            class={`top-account-btn ${cloudUser ? (syncStatus === 'failed' ? 'is-failed' : 'is-synced') : ''}`}
+            title={cloudUser ? `Signed in (${cloudUser.email ?? 'Account'})` : 'Sign In / My Profile'}
             onClick={() => setModal('profile')}
           >
-            <PortraitAvatar avatarKey={profile.identity.avatar} seedIndex={0} size={36} />
+            <PortraitAvatar avatarKey={profile.identity.avatar} seedIndex={0} size={30} />
+            <span class="top-account-label">
+              {cloudUser ? (
+                <>
+                  <span class={`online-dot ${syncDotClass}`} /> {syncLabel}
+                </>
+              ) : (
+                'Sign In'
+              )}
+            </span>
           </button>
         </div>
       </header>
@@ -1261,153 +1375,172 @@ export function App() {
         </div>
       )}
 
-      <div class="home-grid">
-        {/* Identity & Profile Card (tap avatar to reveal Photo/GIF/Capture options) */}
-        <section class="panel col profile-hero-card">
-          <div class="row" style={{ gap: '0.75rem', alignItems: 'center' }}>
-            <button
-              type="button"
-              class="avatar-chip avatar-btn"
-              title="Tap to change photo or GIF"
-              onClick={() => setShowHomeAvatarMenu((v) => !v)}
-            >
-              <PortraitAvatar avatarKey={profile.identity.avatar} seedIndex={0} size={56} />
-            </button>
-            <div class="col" style={{ flex: 1, gap: '0.35rem' }}>
-              <div class="row-between">
-                <span class="field-label">{t.nickname}</span>
-                <button
-                  type="button"
-                  class={`sync-badge ${cloudUser ? 'online' : ''}`}
-                  style={{ cursor: 'pointer', background: cloudUser ? undefined : 'rgba(240, 192, 56, 0.12)', borderColor: cloudUser ? undefined : 'rgba(240, 192, 56, 0.42)', color: cloudUser ? undefined : '#f0c038' }}
-                  onClick={() => setModal('profile')}
-                >
-                  {cloudUser ? (
-                    <>
-                      <span class="online-dot online" /> Synced
-                    </>
-                  ) : (
-                    'Sign In / Sync'
-                  )}
-                </button>
-              </div>
-              <input
-                class="input"
-                maxLength={18}
-                placeholder={t.nicknamePlaceholder}
-                value={profile.identity.nickname}
-                onInput={(e) =>
-                  setProfile((prev) => ({
-                    ...prev,
-                    identity: { ...prev.identity, nickname: (e.target as HTMLInputElement).value }
-                  }))
-                }
-              />
-            </div>
+      {/* Full-Width Animated Arcade Hero Banner + Balanced 2-Column Workspace Below */}
+      <div class="home-bento-v2">
+        {/* Full-Width Animated Hero Banner */}
+        <section class="home-hero-banner">
+          <div class="home-hero-copy">
+            <h1 class="home-hero-title">
+              TWENTY-NINE <span class="hero-title-accent">29!</span>
+            </h1>
+            <p class="home-hero-tagline">
+              Bid bold. Hide your trump. Steal the last trick.
+            </p>
           </div>
-          <input
-            ref={homeAvatarFileRef}
-            type="file"
-            accept="image/*,image/gif"
-            hidden
-            onChange={(e) => {
-              setShowHomeAvatarMenu(false);
-              void handleHomeAvatarFile(e);
-            }}
-          />
-          <input
-            ref={homeAvatarCamRef}
-            type="file"
-            accept="image/*"
-            capture="user"
-            hidden
-            onChange={(e) => {
-              setShowHomeAvatarMenu(false);
-              void handleHomeAvatarFile(e);
-            }}
-          />
-          {showHomeAvatarMenu && (
-            <div class="avatar-popover-sheet row" style={{ justifyContent: 'space-between' }}>
-              <button type="button" class="btn btn-sm btn-primary" onClick={() => homeAvatarFileRef.current?.click()}>
-                Photo / GIF
-              </button>
-              <button type="button" class="btn btn-sm" onClick={() => homeAvatarCamRef.current?.click()}>
-                Capture
-              </button>
-              <button
-                type="button"
-                class="btn btn-sm btn-ghost"
-                onClick={() => {
-                  setShowHomeAvatarMenu(false);
-                  setModal('profile');
-                }}
-              >
-                All Options
-              </button>
-            </div>
-          )}
+          <HeroCardFan theme={activeTheme} cardStyle={activeCardStyle} fourColor={prefs.fourColor} />
         </section>
 
-        {/* Play Modes: Clean 3-action layout (Solo / Host / Join) */}
-        <section class="panel col" style={{ gap: '0.7rem' }}>
-          <button type="button" class="btn btn-primary btn-lg" onClick={startPracticeBots}>
-            <IconBot size={18} /> {t.practiceBots}
-          </button>
-          <div class="play-split-grid">
+        {/* Bottom 2-Column Split: Profile & Live QR (Left) | Play Modes (Right) — Equal Height! */}
+        <div class="home-lower-grid">
+          {/* Left Column: Complete Profile Card with Full-Height Avatar & Centered Content */}
+          <section class="panel col profile-hero-card">
+            <div class="profile-compact-row">
+              <button
+                type="button"
+                class="avatar-chip avatar-btn"
+                title="Change Avatar, Photo or GIF"
+                onClick={() => setModal('profile')}
+              >
+                <PortraitAvatar avatarKey={profile.identity.avatar} seedIndex={0} size={84} />
+              </button>
+              <div class="col" style={{ flex: 1, gap: '0.5rem', minWidth: 0 }}>
+                <input
+                  class="input profile-name-input"
+                  maxLength={18}
+                  aria-label="Player Name"
+                  placeholder="Your name"
+                  value={profile.identity.nickname}
+                  onInput={(e) =>
+                    setProfile((prev) => ({
+                      ...prev,
+                      identity: { ...prev.identity, nickname: (e.target as HTMLInputElement).value }
+                    }))
+                  }
+                />
+                <button
+                  type="button"
+                  class={`btn btn-sm profile-action-btn ${cloudUser ? (syncStatus === 'failed' ? 'sync-btn-failed' : 'sync-btn-ok') : 'btn-primary'}`}
+                  onClick={() => setModal('profile')}
+                >
+                  {cloudUser && <span class={`online-dot ${syncDotClass}`} />}
+                  {syncLabel}
+                </button>
+              </div>
+            </div>
+
+            {/* Inline Live Friend QR & Code right inside Profile */}
+            <div class="home-qr-strip">
+              {homeQrUrl && (
+                <button
+                  type="button"
+                  class="home-qr-thumb"
+                  title="Tap to open full Profile & QR"
+                  onClick={() => setModal('profile')}
+                >
+                  <img src={homeQrUrl} alt="My Friend QR" width={88} height={88} />
+                </button>
+              )}
+              <div class="col" style={{ flex: 1, gap: '0.45rem', minWidth: 0 }}>
+                <div class="friend-code-pill tabular" style={{ fontSize: '0.96rem', textAlign: 'center' }}>
+                  {myHomeFriendCode}
+                </div>
+                <div class="profile-action-pair">
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(myHomeFriendCode).then(() => {
+                        setNotice('Friend code copied!');
+                      });
+                    }}
+                  >
+                    Copy Code
+                  </button>
+                  <button type="button" class="btn btn-sm" onClick={() => setModal('profile')}>
+                    <IconQr size={14} /> Share
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Right Column: Play Modes Matching Left Profile Height Exactly */}
+          <section class={`play-modes-grid ${nativeLan ? 'cols-4' : 'cols-3'}`}>
+            <button type="button" class="play-tile tile-bots" onClick={startPracticeBots}>
+              <span class="play-tile-icon"><IconBot size={20} /></span>
+              <strong class="play-tile-title">Play vs Bots</strong>
+              <span class="play-tile-sub">Instant 4-player match with smart AI</span>
+            </button>
+
             <button
               type="button"
-              class="play-tile"
+              class="play-tile tile-online"
               onClick={() => {
                 setOfflineStatus('');
-                if (isNativeLanAvailable()) {
-                  setModal('host');
-                } else {
-                  void createOnlineTable();
-                }
+                void createOnlineTable();
               }}
             >
               <span class="play-tile-icon"><IconGlobe size={20} /></span>
-              <strong class="play-tile-title">Host Table</strong>
-              <span class="play-tile-sub">{isNativeLanAvailable() ? 'Online or Local Wi-Fi' : 'Online (Anywhere)'}</span>
+              <strong class="play-tile-title">Host Online</strong>
+              <span class="play-tile-sub">Create room for friends anywhere</span>
             </button>
+
             <button
               type="button"
-              class="play-tile"
+              class="play-tile tile-join"
               onClick={() => {
                 setOfflineStatus('');
                 setModal('join');
               }}
             >
-              <span class="play-tile-icon"><IconWifi size={20} /></span>
-              <strong class="play-tile-title">Join Table</strong>
-              <span class="play-tile-sub">{isNativeLanAvailable() ? 'Code, QR, or Nearby' : 'Code or Scan QR'}</span>
+              <span class="play-tile-icon"><IconQr size={20} /></span>
+              <strong class="play-tile-title">Join Online</strong>
+              <span class="play-tile-sub">Enter room code or scan QR</span>
+            </button>
+
+            {nativeLan && (
+              <button
+                type="button"
+                class="play-tile tile-lan"
+                onClick={() => {
+                  setOfflineStatus('');
+                  setLanRooms([]);
+                  setModal('lan');
+                }}
+              >
+                <span class="play-tile-icon"><IconWifi size={20} /></span>
+                <strong class="play-tile-title">Local Wi-Fi</strong>
+                <span class="play-tile-sub">Host or join nearby — no internet</span>
+              </button>
+            )}
+          </section>
+        </div>
+
+        {/* Full-Width Friends Bar Underneath (never breaks left/right symmetry) */}
+        <section class="panel home-friends-bar">
+          <div class="row" style={{ gap: '0.75rem', alignItems: 'center', minWidth: 0 }}>
+            <span class="friends-icon-badge"><IconUsers size={20} /></span>
+            <div class="col" style={{ gap: '2px', minWidth: 0 }}>
+              <strong style={{ fontSize: '1rem', lineHeight: 1.15 }}>Friends</strong>
+              <span class="muted" style={{ fontSize: '0.78rem' }}>
+                {profile.friends.length === 0
+                  ? 'Add friends by QR or code to see who’s online'
+                  : `${profile.friends.length} saved · ${onlineFriendCount} online`}
+              </span>
+            </div>
+          </div>
+          <div class="row" style={{ gap: '0.5rem', alignItems: 'center' }}>
+            {onlineFriendCount > 0 && (
+              <span class="sync-badge online">
+                <span class="online-dot online" /> {onlineFriendCount} online
+              </span>
+            )}
+            <button type="button" class="btn btn-sm" onClick={() => setModal('friends')}>
+              Open Friends
             </button>
           </div>
         </section>
       </div>
-
-      {/* Secondary Utility Row */}
-      <nav class="utility-row">
-        <button type="button" class="btn btn-sm btn-ghost" onClick={() => setModal('tutorial')}>
-          <IconBook size={15} /> {t.tutorial}
-        </button>
-        <button type="button" class="btn btn-sm btn-ghost" onClick={() => setModal('themes')}>
-          <IconPalette size={15} /> {t.themes}
-        </button>
-        <button type="button" class="btn btn-sm btn-ghost" onClick={() => setModal('friends')}>
-          <IconUsers size={15} /> Friends
-          {(() => {
-            const onlineCount = profile.friends.filter(
-              (f) => Boolean((friendPresence[f.playerId] ?? friendPresence[f.pairSecret])?.online)
-            ).length;
-            return onlineCount > 0 ? (
-              <span class="hud-pill accent" style={{ padding: '0.1rem 0.45rem', fontSize: '0.7rem' }}>
-                {onlineCount}
-              </span>
-            ) : null;
-          })()}
-        </button>
-      </nav>
 
       {/* Modals */}
       {modal === 'tutorial' && <TutorialModal lang={prefs.lang} onClose={() => setModal('none')} />}
@@ -1417,8 +1550,17 @@ export function App() {
           lang={prefs.lang}
           themes={allThemes}
           activeThemeId={activeTheme.id}
+          activeCardStyle={activeCardStyle}
           fourColor={prefs.fourColor}
-          onSelectTheme={(id) => setPrefs((p) => ({ ...p, themeId: id }))}
+          onSelectTheme={(id) => {
+            const picked = allThemes.find((x) => x.id === id);
+            setPrefs((p) => ({
+              ...p,
+              themeId: id,
+              cardStyle: picked?.cardStyle ?? picked?.styleVariant ?? null
+            }));
+          }}
+          onSelectCardStyle={(styleId) => setPrefs((p) => ({ ...p, cardStyle: styleId }))}
           onToggleFourColor={() => setPrefs((p) => ({ ...p, fourColor: !p.fourColor }))}
           onImportTheme={(theme) => {
             const next = [...customThemes.filter((x) => x.id !== theme.id), theme];
@@ -1428,7 +1570,11 @@ export function App() {
             } catch {
               // ignore
             }
-            setPrefs((p) => ({ ...p, themeId: theme.id }));
+            setPrefs((p) => ({
+              ...p,
+              themeId: theme.id,
+              cardStyle: theme.cardStyle ?? theme.styleVariant ?? null
+            }));
           }}
           onClose={() => setModal('none')}
         />
@@ -1472,63 +1618,57 @@ export function App() {
         />
       )}
 
-      {modal === 'host' && (
+      {modal === 'lan' && (
         <div class="modal-backdrop" onClick={() => setModal('none')}>
           <div class="modal-card" onClick={(e) => e.stopPropagation()}>
             <div class="modal-header">
-              <h3 class="modal-title">Host a Table</h3>
+              <h3 class="modal-title">Local Wi-Fi (Same Room)</h3>
               <button type="button" class="btn btn-sm btn-ghost" onClick={() => setModal('none')}>
                 <IconClose size={16} />
               </button>
             </div>
 
-            <div class="col" style={{ gap: '0.7rem' }}>
+            <div class="col" style={{ gap: '0.75rem' }}>
               <button
                 type="button"
                 class="mode-option-card primary"
-                onClick={() => {
-                  setModal('none');
-                  void createOnlineTable();
-                }}
+                onClick={() => void startAndroidLanHost()}
               >
                 <div class="mode-option-head">
-                  <IconGlobe size={19} />
-                  <strong>Online Table (Anywhere)</strong>
+                  <IconWifi size={19} />
+                  <strong>Host Local Table</strong>
                 </div>
                 <span class="mode-option-desc">
-                  Anyone in the world can join using your room code, link, QR, or friend invite.
+                  Create a table on this Wi-Fi or hotspot so friends nearby can join in 1 tap.
                 </span>
               </button>
 
-              {isNativeLanAvailable() ? (
-                <button
-                  type="button"
-                  class="mode-option-card"
-                  onClick={() => void startAndroidLanHost()}
-                >
-                  <div class="mode-option-head">
-                    <IconWifi size={19} />
-                    <strong>Local Wi-Fi Table (Same Room)</strong>
-                  </div>
-                  <span class="mode-option-desc">
-                    No internet needed—friends on the same Wi-Fi or hotspot can find and join in 1 tap.
-                  </span>
+              <div class="offline-card col">
+                <div class="mode-option-head">
+                  <IconWifi size={17} />
+                  <strong>Join Nearby Table</strong>
+                </div>
+                <span class="muted">Connect to the host&apos;s Wi-Fi or hotspot, then scan to join.</span>
+                <button type="button" class="btn btn-primary btn-sm" onClick={() => void scanAndroidLanRooms()}>
+                  Scan Nearby Tables
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  class="mode-option-card"
-                  onClick={startOfflineQrHost}
-                >
-                  <div class="mode-option-head">
-                    <IconWifi size={19} />
-                    <strong>Local Wi-Fi Table (Same Room)</strong>
+                {lanRooms.length > 0 && (
+                  <div class="col" style={{ gap: '0.4rem' }}>
+                    {lanRooms.map((r) => (
+                      <button
+                        key={`${r.hostIp}:${r.port}`}
+                        type="button"
+                        class="btn btn-sm"
+                        style={{ justifyContent: 'space-between' }}
+                        onClick={() => void joinAndroidLanRoom(r)}
+                      >
+                        <span>{r.hostName}</span>
+                        <span class="hud-pill accent">Join {r.roomCode}</span>
+                      </button>
+                    ))}
                   </div>
-                  <span class="mode-option-desc">
-                    No internet needed—friends on the same Wi-Fi scan your QR code to join.
-                  </span>
-                </button>
-              )}
+                )}
+              </div>
             </div>
 
             {offlineStatus && <div class="notice-bar">{offlineStatus}</div>}
@@ -1540,18 +1680,17 @@ export function App() {
         <div class="modal-backdrop" onClick={() => setModal('none')}>
           <div class="modal-card" onClick={(e) => e.stopPropagation()}>
             <div class="modal-header">
-              <h3 class="modal-title">Join a Table</h3>
+              <h3 class="modal-title">Join Online Table</h3>
               <button type="button" class="btn btn-sm btn-ghost" onClick={() => setModal('none')}>
                 <IconClose size={16} />
               </button>
             </div>
 
             <div class="col" style={{ gap: '0.75rem' }}>
-              {/* Online: Room Code or QR */}
               <div class="offline-card col">
                 <div class="mode-option-head">
                   <IconGlobe size={17} />
-                  <strong>Online Table (Code or QR)</strong>
+                  <strong>Room Code or QR</strong>
                 </div>
                 <div class="row">
                   <input
@@ -1583,36 +1722,6 @@ export function App() {
                   Scan Room QR (Camera or Picture)
                 </button>
               </div>
-
-              {/* Local Wi-Fi: Android-only native auto-discovery */}
-              {isNativeLanAvailable() && (
-                <div class="offline-card col">
-                  <div class="mode-option-head">
-                    <IconWifi size={17} />
-                    <strong>Local Wi-Fi (Same Room)</strong>
-                  </div>
-                  <span class="muted">Connect to the host's Wi-Fi or hotspot, then scan to join in 1 tap.</span>
-                  <button type="button" class="btn btn-primary btn-sm" onClick={() => void scanAndroidLanRooms()}>
-                    Scan Nearby Tables
-                  </button>
-                  {lanRooms.length > 0 && (
-                    <div class="col" style={{ gap: '0.4rem' }}>
-                      {lanRooms.map((r) => (
-                        <button
-                          key={`${r.hostIp}:${r.port}`}
-                          type="button"
-                          class="btn btn-sm"
-                          style={{ justifyContent: 'space-between' }}
-                          onClick={() => void joinAndroidLanRoom(r)}
-                        >
-                          <span>{r.hostName}</span>
-                          <span class="hud-pill accent">Join {r.roomCode}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
 
             {offlineStatus && <div class="notice-bar">{offlineStatus}</div>}

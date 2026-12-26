@@ -1,4 +1,33 @@
+/**
+ * Authentic playing-card foley sound effects (Kenney Casino Audio, CC0 Public Domain).
+ * Strictly real card/table foley SFX — ZERO music or melodies.
+ * Preloaded into WebAudio AudioBuffers for instant zero-latency playback offline on Web & Android.
+ */
+
+type SfxKey = 'shuffle' | 'fan' | 'deal1' | 'deal2' | 'place' | 'sweep';
+
+const SFX_FILES: Record<SfxKey, string> = {
+  shuffle: 'sfx/card-shuffle.mp3',
+  fan: 'sfx/card-fan.mp3',
+  deal1: 'sfx/card-deal-1.mp3',
+  deal2: 'sfx/card-deal-2.mp3',
+  place: 'sfx/card-place.mp3',
+  sweep: 'sfx/card-sweep.mp3'
+};
+
 let ctx: AudioContext | null = null;
+const decodedBuffers = new Map<SfxKey, AudioBuffer>();
+const inflightLoads = new Map<SfxKey, Promise<AudioBuffer | null>>();
+
+function getBaseUrl(): string {
+  try {
+    const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL;
+    if (base) return base.endsWith('/') ? base : `${base}/`;
+  } catch {
+    // ignore
+  }
+  return './';
+}
 
 function ensureCtx(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -19,83 +48,103 @@ function ensureCtx(): AudioContext | null {
   }
 }
 
-/** Soft Zen wooden/paper card toss sound */
-export function playCardToss(baseHz = 220, enabled = true): void {
-  if (!enabled) return;
+async function loadSfxBuffer(key: SfxKey, audio: AudioContext): Promise<AudioBuffer | null> {
+  const cached = decodedBuffers.get(key);
+  if (cached) return cached;
+  const existing = inflightLoads.get(key);
+  if (existing) return existing;
+
+  const url = `${getBaseUrl()}${SFX_FILES[key]}`;
+  const promise = fetch(url)
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .then((arr) => (arr ? audio.decodeAudioData(arr.slice(0)) : null))
+    .then((buf) => {
+      if (buf) decodedBuffers.set(key, buf);
+      return buf;
+    })
+    .catch(() => null);
+
+  inflightLoads.set(key, promise);
+  return promise;
+}
+
+/** Pre-warm all real card foley samples on first user interaction */
+export function preloadCardSfx(): void {
   const audio = ensureCtx();
   if (!audio) return;
-  try {
-    const now = audio.currentTime;
-    const osc = audio.createOscillator();
-    const gain = audio.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(baseHz, now);
-    osc.frequency.exponentialRampToValueAtTime(baseHz * 0.45, now + 0.065);
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-    osc.connect(gain);
-    gain.connect(audio.destination);
-    osc.start(now);
-    osc.stop(now + 0.08);
-  } catch {
-    // Ignore
+  for (const key of Object.keys(SFX_FILES) as SfxKey[]) {
+    void loadSfxBuffer(key, audio);
   }
 }
 
-/** Warm pentatonic two-note chime when a trick is won */
-export function playTrickWin(baseHz = 587, enabled = true): void {
+function playSample(key: SfxKey, volume = 0.72, playbackRate = 1.0, enabled = true): void {
   if (!enabled) return;
   const audio = ensureCtx();
   if (!audio) return;
-  try {
-    const now = audio.currentTime;
-    const notes = [baseHz, baseHz * 1.25];
-    notes.forEach((freq, idx) => {
-      const osc = audio.createOscillator();
+
+  const startBuf = (buf: AudioBuffer | null) => {
+    if (!buf) return;
+    try {
+      const src = audio.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.setValueAtTime(playbackRate, audio.currentTime);
       const gain = audio.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.085);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.085);
-      gain.gain.linearRampToValueAtTime(0.065, now + idx * 0.085 + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.085 + 0.28);
-      osc.connect(gain);
+      gain.gain.setValueAtTime(volume, audio.currentTime);
+      src.connect(gain);
       gain.connect(audio.destination);
-      osc.start(now + idx * 0.085);
-      osc.stop(now + idx * 0.085 + 0.3);
-    });
-  } catch {
-    // Ignore
+      src.start(0);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const cached = decodedBuffers.get(key);
+  if (cached) {
+    startBuf(cached);
+  } else {
+    void loadSfxBuffer(key, audio).then(startBuf);
   }
 }
 
-/** Serene singing-bowl harmonic swell when trump is revealed or Pair declared */
-export function playTrumpReveal(baseHz = 392, enabled = true): void {
-  if (!enabled) return;
-  const audio = ensureCtx();
-  if (!audio) return;
-  try {
-    const now = audio.currentTime;
-    [baseHz, baseHz * 1.5].forEach((freq, i) => {
-      const osc = audio.createOscillator();
-      const gain = audio.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(i === 0 ? 0.06 : 0.025, now + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
-      osc.connect(gain);
-      gain.connect(audio.destination);
-      osc.start(now);
-      osc.stop(now + 0.5);
-    });
-  } catch {
-    // Ignore
+/** Authentic studio-recorded riffle shuffle sound */
+export function playRiffleShuffle(enabled = true): void {
+  preloadCardSfx();
+  playSample('shuffle', 0.85, 1.0, enabled);
+}
+
+/** Backwards-compatible alias for ShuffleDeck */
+export function playRiffleTick(stepIndex = 0, enabled = true): void {
+  if (stepIndex === 0) {
+    playRiffleShuffle(enabled);
   }
 }
 
-/** Subtle wooden tap for bids/buttons */
+/** Authentic alternating cardstock slide sound when dealing cards out */
+export function playCardDeal(stepIndex = 0, enabled = true): void {
+  const key: SfxKey = stepIndex % 2 === 0 ? 'deal1' : 'deal2';
+  const rate = 0.96 + (stepIndex % 3) * 0.04;
+  playSample(key, 0.55, rate, enabled);
+}
+
+/** Authentic crisp playing card placement snap onto the table */
+export function playCardToss(_baseHz = 220, enabled = true): void {
+  const rate = 0.96 + Math.random() * 0.08;
+  playSample('place', 0.75, rate, enabled);
+}
+
+/** Authentic card-sweep gather sound when a trick is won */
+export function playTrickWin(_baseHz = 587, enabled = true): void {
+  playSample('sweep', 0.78, 1.0, enabled);
+}
+
+/** Authentic crisp card-fan flip sound when trump is revealed or Pair declared */
+export function playTrumpReveal(_baseHz = 392, enabled = true): void {
+  playSample('fan', 0.82, 1.02, enabled);
+}
+
+/** Crisp light card tap for bids & controls */
 export function playBidTap(enabled = true): void {
-  playCardToss(310, enabled);
+  playSample('place', 0.42, 1.22, enabled);
 }
 
 export function triggerHaptic(ms = 14, enabled = true): void {

@@ -11,8 +11,9 @@ import {
   type Trick
 } from '@twenty9/engine';
 import type { LobbySnapshot, PresetEmoteId } from '@twenty9/protocol';
-import type { ThemeManifest } from '@twenty9/themes';
+import type { CardStyleId, ThemeManifest } from '@twenty9/themes';
 import type { SavedFriend, VoiceState } from '@twenty9/net';
+import { playCardDeal } from '../audioFx.js';
 import { STRINGS, suitSymbol, type Lang } from '../i18n.js';
 import { PortraitAvatar } from './Avatars.js';
 import { CardView, getSuitColor } from './CardView.js';
@@ -42,6 +43,7 @@ interface TableViewProps {
   view: PlayerView;
   isHost: boolean;
   theme: ThemeManifest;
+  cardStyle?: CardStyleId;
   fourColor: boolean;
   soundOn: boolean;
   vibrateOn: boolean;
@@ -95,12 +97,82 @@ function SixPips({ score }: { score: number }) {
   );
 }
 
+/**
+ * Silky 60 FPS SVG countdown ring wrapped directly around the active player's avatar.
+ * Shifts smoothly to urgent crimson (#FF3B5C) during the last 25% (last quarter) of the turn.
+ */
+function AvatarTimerRing({
+  turnDeadlineMs,
+  secondsLeft,
+  totalSeconds,
+  paused
+}: {
+  turnDeadlineMs: number | null;
+  secondsLeft: number | null;
+  totalSeconds: number;
+  paused: boolean;
+}) {
+  const radius = 29;
+  const circumference = 2 * Math.PI * radius;
+  const arcRef = useRef<SVGCircleElement | null>(null);
+  const hasTimer = totalSeconds > 0 && turnDeadlineMs !== null;
+  const lastQuarterSec = Math.max(1, Math.ceil(totalSeconds * 0.25));
+  const urgent = hasTimer && !paused && secondsLeft !== null && secondsLeft <= lastQuarterSec;
+
+  useEffect(() => {
+    const circle = arcRef.current;
+    if (!circle) return;
+    if (!hasTimer || !turnDeadlineMs) {
+      circle.style.strokeDashoffset = '0';
+      return;
+    }
+    let rafId = 0;
+    const totalMs = totalSeconds * 1000;
+    const frame = () => {
+      const remMs = Math.max(0, turnDeadlineMs - Date.now());
+      const frac = Math.max(0, Math.min(1, remMs / totalMs));
+      circle.style.strokeDashoffset = String(circumference * (1 - frac));
+      if (remMs > 0 && !paused) {
+        rafId = requestAnimationFrame(frame);
+      }
+    };
+    rafId = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(rafId);
+  }, [turnDeadlineMs, totalSeconds, paused, hasTimer, circumference]);
+
+  if (!hasTimer) return null;
+
+  return (
+    <svg
+      class={`avatar-timer-ring ${urgent ? 'is-urgent' : ''} ${paused ? 'is-paused' : ''}`}
+      viewBox="0 0 64 64"
+      aria-hidden="true"
+    >
+      <circle class="av-timer-track" cx="32" cy="32" r={radius} fill="none" stroke-width="3.5" />
+      <circle
+        ref={arcRef}
+        class="av-timer-arc"
+        cx="32"
+        cy="32"
+        r={radius}
+        fill="none"
+        stroke-width="3.8"
+        stroke-linecap="round"
+        stroke-dasharray={circumference}
+        stroke-dashoffset={0}
+        transform="rotate(-90 32 32)"
+      />
+    </svg>
+  );
+}
+
 export function TableView({
   lang,
   lobby,
   view,
   isHost,
   theme,
+  cardStyle,
   fourColor,
   soundOn,
   turnDeadlineMs,
@@ -186,12 +258,20 @@ export function TableView({
     return () => clearInterval(id);
   }, [turnDeadlineMs]);
 
+  const triggerDealSounds = () => {
+    if (!soundOn) return;
+    for (let i = 0; i < 8; i++) {
+      schedule(() => playCardDeal(i, true), i * 68);
+    }
+  };
+
   const triggerShuffleAndDeal = (withShuffle: boolean) => {
     if (withShuffle) {
       setShuffling(true);
     } else {
       setFlyingDealCards(true);
       setDealingWave((w) => w + 1);
+      triggerDealSounds();
       schedule(() => setFlyingDealCards(false), 1200);
     }
   };
@@ -200,6 +280,7 @@ export function TableView({
     setShuffling(false);
     setFlyingDealCards(true);
     setDealingWave((w) => w + 1);
+    triggerDealSounds();
     schedule(() => setFlyingDealCards(false), 1200);
   };
 
@@ -459,7 +540,7 @@ export function TableView({
         {(emote || speech) && (
           <div
             key={emote ? `em-${emote}` : `sp-${speech?.seq}`}
-            class={`say ${speech?.tone === 'bid' ? 'say-bid' : speech?.tone === 'win' ? 'say-win' : ''}`}
+            class={`say ${emote ? 'say-chat' : speech?.tone === 'bid' ? 'say-bid' : speech?.tone === 'win' ? 'say-win' : ''}`}
           >
             {emote ? t.emotes[emote] : speech?.text}
           </div>
@@ -478,6 +559,14 @@ export function TableView({
 
           <div class="av">
             <PortraitAvatar avatarKey={info.avatar} seedIndex={s + 1} size={46} />
+            {isTurn && (
+              <AvatarTimerRing
+                turnDeadlineMs={turnDeadlineMs}
+                secondsLeft={secondsLeft}
+                totalSeconds={view.rules.turnTimerSeconds || 30}
+                paused={votePaused}
+              />
+            )}
           </div>
 
           {lobby.rules.voiceAllowed && (
@@ -580,14 +669,11 @@ export function TableView({
         </div>
       </header>
 
-      {/* Main Kantha Stitched Cloth Arena */}
+      {/* Main Table Arena with Sleek Stadium/Oval Tabletop (timer lives on active player's avatar!) */}
       <main class="k-arena">
-        <svg class="rings" viewBox="-100 -100 200 200" aria-hidden="true">
-          <circle r="30" />
-          <circle r="52" />
-          <circle r="74" />
-          <circle r="96" />
-        </svg>
+        <div class="arena-table-oval" aria-hidden="true">
+          <div class="arena-table-inner" />
+        </div>
 
         {/* Top-left Trump Indicator */}
         <div id="T" class={trumpFlipping ? 'trump-flip' : ''}>
@@ -731,6 +817,7 @@ export function TableView({
                 <CardView
                   card={p.card}
                   theme={theme}
+                  cardStyle={cardStyle}
                   fourColor={fourColor}
                   compact
                   winning={isWin}
@@ -901,6 +988,7 @@ export function TableView({
                 key={card.id}
                 card={card}
                 theme={theme}
+                cardStyle={cardStyle}
                 fourColor={fourColor}
                 playable={isPlayable}
                 dimmed={isDimmed}
@@ -922,7 +1010,7 @@ export function TableView({
           {(myEmote || mySpeech) && (
             <div
               key={myEmote ? `me-${myEmote}` : `msp-${mySpeech?.seq}`}
-              class={`say ${mySpeech?.tone === 'bid' ? 'say-bid' : mySpeech?.tone === 'win' ? 'say-win' : ''}`}
+              class={`say ${myEmote ? 'say-chat' : mySpeech?.tone === 'bid' ? 'say-bid' : mySpeech?.tone === 'win' ? 'say-win' : ''}`}
             >
               {myEmote ? t.emotes[myEmote] : mySpeech?.text}
             </div>
@@ -942,6 +1030,14 @@ export function TableView({
 
           <div class="av av-self">
             <PortraitAvatar avatarKey={myInfo.avatar} seedIndex={0} size={42} />
+            {isMyTurn && (
+              <AvatarTimerRing
+                turnDeadlineMs={turnDeadlineMs}
+                secondsLeft={secondsLeft}
+                totalSeconds={view.rules.turnTimerSeconds || 30}
+                paused={votePaused}
+              />
+            )}
           </div>
 
           {lobby.rules.voiceAllowed && (
@@ -995,6 +1091,7 @@ export function TableView({
                   <CardView
                     card={p.card}
                     theme={theme}
+                    cardStyle={cardStyle}
                     fourColor={fourColor}
                     compact
                     showPointBadge

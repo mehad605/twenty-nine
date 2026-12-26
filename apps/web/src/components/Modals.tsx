@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import QRCode from 'qrcode';
 import {
   BUILTIN_THEMES,
-  CLEAN_CLASSIC_THEME,
+  CARD_STYLE_OPTIONS,
+  DEFAULT_THEME,
   decodeThemeShareCode,
   encodeThemeShareCode,
+  type CardStyleId,
   type ThemeAssets,
-  type ThemeManifest
+  type ThemeManifest,
+  type ThemeStyleVariant
 } from '@twenty9/themes';
 import {
   createFriendCode,
@@ -19,6 +22,7 @@ import {
 } from '@twenty9/net';
 import { STRINGS, type Lang } from '../i18n.js';
 import { PORTRAIT_IDS, PortraitAvatar } from './Avatars.js';
+import { CardView } from './CardView.js';
 import { processAvatarFile } from '../avatarUpload.js';
 import { QrScannerModal } from './QrScannerModal.js';
 
@@ -57,8 +61,10 @@ interface ThemesModalProps {
   lang: Lang;
   themes: ThemeManifest[];
   activeThemeId: string;
+  activeCardStyle: CardStyleId;
   fourColor: boolean;
   onSelectTheme: (id: string) => void;
+  onSelectCardStyle: (style: CardStyleId) => void;
   onToggleFourColor: () => void;
   onImportTheme: (theme: ThemeManifest) => void;
   onClose: () => void;
@@ -68,8 +74,10 @@ export function ThemesModal({
   lang,
   themes,
   activeThemeId,
+  activeCardStyle,
   fourColor,
   onSelectTheme,
+  onSelectCardStyle,
   onToggleFourColor,
   onImportTheme,
   onClose
@@ -78,17 +86,20 @@ export function ThemesModal({
   const [importText, setImportText] = useState('');
   const [status, setStatus] = useState('');
 
-  // Custom Skin Studio state
+  // Full Custom Theme Studio state
   const [skinName, setSkinName] = useState('');
   const [skinAuthor, setSkinAuthor] = useState('');
-  const [accentColor, setAccentColor] = useState('#27d397');
-  const [tableColor, setTableColor] = useState('#0b0a14');
+  const [baseStyle, setBaseStyle] = useState<ThemeStyleVariant>('arcade-pop');
+  const [studioCardStyle, setStudioCardStyle] = useState<CardStyleId>('arcade-pop');
+  const [accentColor, setAccentColor] = useState('#FF6B2C');
+  const [tableColor, setTableColor] = useState('#1E5EFF');
+  const [cardFaceColor, setCardFaceColor] = useState('#FFFFFF');
   const [assets, setAssets] = useState<ThemeAssets>({});
 
-  const activeTheme = themes.find((th) => th.id === activeThemeId) ?? CLEAN_CLASSIC_THEME;
+  const activeTheme = themes.find((th) => th.id === activeThemeId) ?? DEFAULT_THEME;
 
   const handleImport = () => {
-    const res = decodeThemeShareCode(importText, CLEAN_CLASSIC_THEME);
+    const res = decodeThemeShareCode(importText, DEFAULT_THEME);
     if (!res.ok) {
       setStatus(res.error);
       return;
@@ -105,7 +116,7 @@ export function ThemesModal({
     if (!file) return;
     try {
       const text = await file.text();
-      const res = decodeThemeShareCode(text, CLEAN_CLASSIC_THEME);
+      const res = decodeThemeShareCode(text, DEFAULT_THEME);
       if (!res.ok) {
         setStatus(res.error);
         return;
@@ -142,48 +153,54 @@ export function ThemesModal({
   };
 
   const handleCreateCustomSkin = () => {
-    const name = skinName.trim() || 'My Custom Skin';
+    const name = skinName.trim() || 'My Custom Look';
     const slug =
       name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '')
-        .slice(0, 28) || 'custom-skin';
+        .slice(0, 28) || 'custom-look';
     const id = `${slug}-${Date.now().toString(36).slice(-4)}`;
+    const baseTemplate = BUILTIN_THEMES.find((x) => x.styleVariant === baseStyle) ?? DEFAULT_THEME;
     const newTheme: ThemeManifest = {
-      ...CLEAN_CLASSIC_THEME,
+      ...baseTemplate,
       id,
       name,
       nameBn: name,
-      author: skinAuthor.trim() || 'Community Creator',
+      author: skinAuthor.trim() || 'Custom Creator',
       license: 'Custom',
-      description: 'User-created shareable custom skin.',
+      description: 'User-created shareable custom look.',
+      styleVariant: baseStyle,
+      cardStyle: studioCardStyle,
       colors: {
-        ...CLEAN_CLASSIC_THEME.colors,
+        ...baseTemplate.colors,
         tableBg: tableColor,
         tableRadial: tableColor,
         accent: accentColor,
+        cardFace: cardFaceColor,
         tableBorder: `${accentColor}66`,
-        cardBorder: `${accentColor}88`
+        cardBorder: `${accentColor}99`
       },
       ...(Object.keys(assets).length > 0 ? { assets } : {})
     };
     onImportTheme(newTheme);
-    setStatus(`Created & applied "${name}"! Use Share below to send it to friends.`);
+    setStatus(`Created & applied "${name}"! Share it via code or .json below.`);
     setSkinName('');
     setAssets({});
   };
 
   const handleShareActiveCode = () => {
-    const code = encodeThemeShareCode(activeTheme);
+    const code = encodeThemeShareCode({ ...activeTheme, cardStyle: activeCardStyle });
     void navigator.clipboard?.writeText(code).then(
-      () => setStatus(`Copied shareable skin code for "${activeTheme.name}"!`),
-      () => setStatus('Copy failed—try Download .json instead.')
+      () => setStatus(`Copied shareable look code for "${activeTheme.name}"!`),
+      () => setStatus('Copy failed—try Export .JSON instead.')
     );
   };
 
   const handleDownloadActiveJson = () => {
-    const blob = new Blob([JSON.stringify(activeTheme, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ ...activeTheme, cardStyle: activeCardStyle }, null, 2)], {
+      type: 'application/json'
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -195,30 +212,73 @@ export function ThemesModal({
 
   return (
     <div class="modal-backdrop" onClick={onClose}>
-      <div class="modal-card" onClick={(e) => e.stopPropagation()}>
-        <h3 style={{ margin: 0 }}>{t.themes} &amp; Skins</h3>
-        <div class="muted">
-          Customize your cards, character art (e.g. anime / Demon Slayer), and table. Share skins with friends!
+      <div class="modal-card modal-card-wide" onClick={(e) => e.stopPropagation()}>
+        <div class="modal-header">
+          <h3 class="modal-title">{t.themes} &amp; Card Styles</h3>
+          <button type="button" class="btn btn-sm btn-ghost" onClick={onClose}>
+            ✕
+          </button>
         </div>
 
-        <label class="rule-item">
-          <span>{t.fourColor} (Colorblind-friendly)</span>
-          <input type="checkbox" checked={fourColor} onChange={onToggleFourColor} />
-        </label>
+        <div class="muted" style={{ fontSize: '0.82rem' }}>
+          Each theme brings its own curated table &amp; card style. Your look stays local to your screen.
+        </div>
 
-        <div class="col">
-          {themes.map((th) => (
-            <button
-              key={th.id}
-              type="button"
-              class={`btn ${th.id === activeThemeId ? 'btn-primary' : ''}`}
-              style={{ justifyContent: 'space-between' }}
-              onClick={() => onSelectTheme(th.id)}
-            >
-              <span>{lang === 'bn' ? th.nameBn : th.name}</span>
-              <span style={{ fontSize: '0.75rem', opacity: 0.85 }}>{th.author}</span>
-            </button>
-          ))}
+        {/* 1. Theme Picker */}
+        <div class="col" style={{ gap: '0.45rem' }}>
+          <div class="row-between">
+            <span class="field-label">Theme &amp; Card Style</span>
+            <label class="row" style={{ gap: '0.35rem', fontSize: '0.78rem', cursor: 'pointer' }}>
+              <input type="checkbox" checked={fourColor} onChange={onToggleFourColor} />
+              <span>{t.fourColor}</span>
+            </label>
+          </div>
+          <div class="card-style-preview-bar">
+            <CardView
+              card={{ id: 'JS', suit: 'S', rank: 'J' }}
+              theme={activeTheme}
+              cardStyle={activeCardStyle}
+              fourColor={fourColor}
+              compact
+            />
+            <CardView
+              card={{ id: '9H', suit: 'H', rank: '9' }}
+              theme={activeTheme}
+              cardStyle={activeCardStyle}
+              fourColor={fourColor}
+              compact
+            />
+            <CardView
+              card={{ id: 'AD', suit: 'D', rank: 'A' }}
+              theme={activeTheme}
+              cardStyle={activeCardStyle}
+              fourColor={fourColor}
+              compact
+            />
+          </div>
+          <div class="theme-picker-grid">
+            {themes.map((th) => {
+              const isSelected = th.id === activeThemeId;
+              return (
+                <button
+                  key={th.id}
+                  type="button"
+                  class={`theme-pick-card ${isSelected ? 'is-active' : ''}`}
+                  onClick={() => onSelectTheme(th.id)}
+                >
+                  <div class="theme-swatches" aria-hidden="true">
+                    <span style={{ background: th.colors.tableRadial }} />
+                    <span style={{ background: th.colors.accent }} />
+                    <span style={{ background: th.colors.cardFace }} />
+                  </div>
+                  <div class="theme-pick-meta">
+                    <strong>{lang === 'bn' ? th.nameBn : th.name}</strong>
+                    <span>{th.id === DEFAULT_THEME.id ? 'Default' : th.author}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div class="row">
@@ -230,12 +290,13 @@ export function ThemesModal({
           </button>
         </div>
 
+        {/* 3. Full Custom Theme Studio */}
         <details>
-          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Create Custom Skin (Anime / Characters / Art)</summary>
-          <div class="col" style={{ marginTop: '0.5rem' }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Create Custom Look (Studio)</summary>
+          <div class="col" style={{ marginTop: '0.6rem', gap: '0.5rem' }}>
             <input
               class="input"
-              placeholder="Skin name (e.g. Demon Slayer Corps)"
+              placeholder="Look name (e.g. Midnight Dhaka)"
               value={skinName}
               onInput={(e) => setSkinName((e.target as HTMLInputElement).value)}
             />
@@ -245,7 +306,41 @@ export function ThemesModal({
               value={skinAuthor}
               onInput={(e) => setSkinAuthor((e.target as HTMLInputElement).value)}
             />
-            <div class="row">
+            <div class="row" style={{ gap: '0.5rem' }}>
+              <label class="col" style={{ flex: 1, gap: '0.2rem' }}>
+                <span class="field-label">Base Style</span>
+                <select
+                  class="input"
+                  value={baseStyle}
+                  onChange={(e) => setBaseStyle((e.target as HTMLSelectElement).value as ThemeStyleVariant)}
+                >
+                  {CARD_STYLE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>{opt.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label class="col" style={{ flex: 1, gap: '0.2rem' }}>
+                <span class="field-label">Card Style</span>
+                <select
+                  class="input"
+                  value={studioCardStyle}
+                  onChange={(e) => setStudioCardStyle((e.target as HTMLSelectElement).value as CardStyleId)}
+                >
+                  {CARD_STYLE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>{opt.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div class="row" style={{ gap: '0.45rem' }}>
+              <label class="rule-item" style={{ flex: 1 }}>
+                <span>Table</span>
+                <input
+                  type="color"
+                  value={tableColor}
+                  onInput={(e) => setTableColor((e.target as HTMLInputElement).value)}
+                />
+              </label>
               <label class="rule-item" style={{ flex: 1 }}>
                 <span>Accent</span>
                 <input
@@ -255,11 +350,11 @@ export function ThemesModal({
                 />
               </label>
               <label class="rule-item" style={{ flex: 1 }}>
-                <span>Table</span>
+                <span>Card</span>
                 <input
                   type="color"
-                  value={tableColor}
-                  onInput={(e) => setTableColor((e.target as HTMLInputElement).value)}
+                  value={cardFaceColor}
+                  onInput={(e) => setCardFaceColor((e.target as HTMLInputElement).value)}
                 />
               </label>
             </div>
@@ -273,7 +368,7 @@ export function ThemesModal({
                 <input type="file" accept="image/*" hidden onChange={(e) => void handleUploadAsset('tableBgImage', e)} />
               </label>
             </div>
-            <div class="muted" style={{ fontSize: '0.76rem' }}>Optional Character Art for Court Cards:</div>
+            <div class="muted" style={{ fontSize: '0.76rem' }}>Optional Custom Art for Court Cards:</div>
             <div class="row">
               {(['K', 'Q', 'J', 'A'] as const).map((rank) => (
                 <label key={rank} class="btn btn-sm" style={{ flex: 1 }}>
@@ -283,13 +378,13 @@ export function ThemesModal({
               ))}
             </div>
             <button type="button" class="btn btn-primary btn-sm" onClick={handleCreateCustomSkin}>
-              Save &amp; Apply Custom Skin
+              Save &amp; Apply Custom Look
             </button>
           </div>
         </details>
 
         <details>
-          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Import Shared Skin (Code or .JSON)</summary>
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Import Shared Look (Code or .JSON)</summary>
           <div class="col" style={{ marginTop: '0.5rem' }}>
             <textarea
               class="input"
@@ -416,7 +511,7 @@ export function ProfileModal({
 
   return (
     <div class="modal-backdrop" onClick={onClose}>
-      <div class="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div class="modal-card modal-card-profile" onClick={(e) => e.stopPropagation()}>
         <div class="modal-header">
           <h3 class="modal-title">My Profile</h3>
           <button type="button" class="btn btn-sm btn-ghost" onClick={onClose}>
@@ -424,71 +519,22 @@ export function ProfileModal({
           </button>
         </div>
 
-        {/* Centered Profile Avatar (tap to reveal Photo/GIF/Capture/Presets) */}
-        <div class="col" style={{ alignItems: 'center', gap: '0.6rem', padding: '0.35rem 0' }}>
+        {/* Compact Top Identity Strip: Avatar + Inline Name + Avatar Picker Toggle */}
+        <div class="profile-modal-head">
           <button
             type="button"
             class="avatar-tap-ring"
             onClick={() => setShowAvatarSheet((v) => !v)}
-            title="Tap to change profile picture"
+            title="Tap to change avatar, photo or GIF"
           >
-            <PortraitAvatar avatarKey={profile.identity.avatar} seedIndex={0} size={76} />
+            <PortraitAvatar avatarKey={profile.identity.avatar} seedIndex={0} size={58} />
             <span class="avatar-edit-badge">Edit</span>
           </button>
-
-          <input
-            ref={filePickerRef}
-            type="file"
-            accept="image/*,image/gif"
-            hidden
-            onChange={(e) => void handleAvatarFile(e)}
-          />
-          <input
-            ref={cameraPickerRef}
-            type="file"
-            accept="image/*"
-            capture="user"
-            hidden
-            onChange={(e) => void handleAvatarFile(e)}
-          />
-
-          {showAvatarSheet && (
-            <div class="avatar-popover-sheet col">
-              <div class="row" style={{ justifyContent: 'center' }}>
-                <button type="button" class="btn btn-sm btn-primary" onClick={() => filePickerRef.current?.click()}>
-                  Photo / GIF
-                </button>
-                <button type="button" class="btn btn-sm" onClick={() => cameraPickerRef.current?.click()}>
-                  Capture
-                </button>
-              </div>
-              <div class="row" style={{ justifyContent: 'center' }}>
-                {PORTRAIT_IDS.map((pid, idx) => (
-                  <button
-                    key={pid}
-                    type="button"
-                    class={`btn btn-sm ${profile.identity.avatar === pid ? 'btn-primary' : ''}`}
-                    style={{ padding: '2px', borderRadius: '50%' }}
-                    onClick={() => {
-                      onUpdateProfile({
-                        ...profile,
-                        identity: { ...profile.identity, avatar: pid }
-                      });
-                      setShowAvatarSheet(false);
-                    }}
-                  >
-                    <PortraitAvatar avatarKey={pid} seedIndex={idx} size={32} />
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div class="col" style={{ width: '100%', gap: '0.3rem' }}>
-            <span class="field-label">{t.nickname}</span>
+          <div class="col" style={{ flex: 1, gap: '0.35rem', minWidth: 0 }}>
             <input
               class="input"
               maxLength={18}
+              aria-label="Player Name"
               placeholder={t.nicknamePlaceholder}
               value={profile.identity.nickname}
               onInput={(e) =>
@@ -498,154 +544,205 @@ export function ProfileModal({
                 })
               }
             />
+            <div class="row" style={{ gap: '0.4rem' }}>
+              <button type="button" class="btn btn-sm" onClick={() => setShowAvatarSheet((v) => !v)}>
+                {showAvatarSheet ? 'Hide Avatars' : 'Symbols / Photo / GIF'}
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Account & Cross-Device Sync */}
-        <div class="account-sync-card col" style={{ gap: '0.6rem' }}>
-          <div class="row-between">
-            <span class="field-label">Account &amp; Device Sync</span>
-            {cloudUser ? (
-              <span class="sync-badge online">
-                <span class="online-dot online" /> Synced
-              </span>
-            ) : (
-              <span class="sync-badge">Guest</span>
-            )}
-          </div>
+        <input
+          ref={filePickerRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/*"
+          hidden
+          onChange={(e) => void handleAvatarFile(e)}
+        />
+        <input
+          ref={cameraPickerRef}
+          type="file"
+          accept="image/*"
+          capture="user"
+          hidden
+          onChange={(e) => void handleAvatarFile(e)}
+        />
 
-          {cloudUser ? (
-            <div class="row-between" style={{ gap: '0.5rem' }}>
-              <div class="col" style={{ gap: '0.1rem', minWidth: 0 }}>
-                <strong style={{ fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {cloudUser.email || 'Signed-in Account'}
-                </strong>
-                <span class="muted" style={{ fontSize: '0.74rem' }}>
-                  Profile, friends &amp; active games stay synced across Web and Android.
-                </span>
+        {showAvatarSheet && (
+          <div class="avatar-popover-sheet col" style={{ gap: '0.45rem' }}>
+            <div class="row" style={{ justifyContent: 'center', gap: '0.45rem' }}>
+              <button type="button" class="btn btn-sm btn-primary" onClick={() => filePickerRef.current?.click()}>
+                Upload Photo / GIF
+              </button>
+              <button type="button" class="btn btn-sm" onClick={() => cameraPickerRef.current?.click()}>
+                Camera
+              </button>
+            </div>
+            <div class="row" style={{ justifyContent: 'center', flexWrap: 'wrap', gap: '0.35rem' }}>
+              {PORTRAIT_IDS.map((pid, idx) => (
+                <button
+                  key={pid}
+                  type="button"
+                  class={`btn btn-sm ${profile.identity.avatar === pid ? 'btn-primary' : ''}`}
+                  style={{ padding: '2px', borderRadius: '50%' }}
+                  onClick={() => {
+                    onUpdateProfile({
+                      ...profile,
+                      identity: { ...profile.identity, avatar: pid }
+                    });
+                    setShowAvatarSheet(false);
+                  }}
+                >
+                  <PortraitAvatar avatarKey={pid} seedIndex={idx} size={34} />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Compact 2-Column Body: Friend QR (Left) + Account & Sync (Right) — fits in one viewport without scroll */}
+        <div class="profile-modal-grid">
+          <div class="offline-card col" style={{ alignItems: 'center', gap: '0.45rem', justifyContent: 'center' }}>
+            <span class="field-label">My Friend QR &amp; Code</span>
+            {myQrUrl && (
+              <div class="qr-box" style={{ padding: '0.4rem' }}>
+                <img src={myQrUrl} alt="My Friend QR" width={118} height={118} />
               </div>
+            )}
+            <div class="friend-code-pill tabular" style={{ fontSize: '0.95rem', padding: '0.28rem 0.68rem' }}>
+              {myFriendCode}
+            </div>
+            <div class="lobby-action-grid cols-2" style={{ width: '100%' }}>
               <button
                 type="button"
                 class="btn btn-sm"
-                style={{ flexShrink: 0 }}
                 onClick={() => {
-                  void onSignOut?.().then(() => setMsg('Signed out. Switched to local guest mode.'));
+                  void navigator.clipboard?.writeText(myFriendCode);
+                  setMsg('Copied your friend code!');
                 }}
               >
-                Sign Out
+                Copy Code
               </button>
-            </div>
-          ) : cloudConfigured ? (
-            <div class="col" style={{ gap: '0.55rem' }}>
               <button
                 type="button"
-                class="btn btn-google"
-                disabled={authBusy}
-                onClick={async () => {
-                  if (!onSignInGoogle) return;
-                  setAuthBusy(true);
-                  const res = await onSignInGoogle();
-                  if (!res.ok) {
-                    setMsg(res.error);
-                    setAuthBusy(false);
+                class="btn btn-primary btn-sm"
+                onClick={() => {
+                  const shareUrl = `${window.location.origin}${window.location.pathname}#addfriend=${encodeURIComponent(myFriendCode)}`;
+                  if (navigator.share) {
+                    void navigator.share({ title: 'Add me on Twenty-Nine', url: shareUrl }).catch(() => {});
+                  } else {
+                    void navigator.clipboard?.writeText(shareUrl);
+                    setMsg('Copied friend invite link!');
                   }
                 }}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-                  <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.25-.96 2.3-2.04 3.01l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.47 0-.71-.06-1.4-.19-2.06H12z" />
-                  <path fill="#34A853" d="M12 22c2.75 0 5.06-.91 6.75-2.47l-3.3-2.56c-.91.61-2.08.98-3.45.98-2.65 0-4.9-1.79-5.7-4.2H2.89v2.64C4.57 19.72 8.01 22 12 22z" />
-                  <path fill="#FBBC05" d="M6.3 13.75A6.01 6.01 0 0 1 5.98 12c0-.61.11-1.2.32-1.75V7.61H2.89A9.99 9.99 0 0 0 2 12c0 1.61.39 3.13 1.07 4.39l3.23-2.64z" />
-                  <path fill="#4285F4" d="M12 6.05c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.05 3.01 14.74 2 12 2 8.01 2 4.57 4.28 2.89 7.61l3.41 2.64c.8-2.41 3.05-4.2 5.7-4.2z" />
-                </svg>
-                Continue with Google
+                Share Link
               </button>
+            </div>
+          </div>
 
-              <div class="auth-divider"><span>or with email</span></div>
+          <div class="account-sync-card col" style={{ gap: '0.48rem', justifyContent: 'center' }}>
+            <div class="row-between">
+              <span class="field-label">Account &amp; Sync</span>
+              {cloudUser ? (
+                <span class="sync-badge online">
+                  <span class="online-dot online" /> Synced
+                </span>
+              ) : (
+                <span class="sync-badge">Guest</span>
+              )}
+            </div>
 
-              <div class="seg-pills" style={{ width: '100%', justifyContent: 'center' }}>
+            {cloudUser ? (
+              <div class="col" style={{ gap: '0.55rem' }}>
+                <strong style={{ fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {cloudUser.email || 'Signed-in Account'}
+                </strong>
+                <span class="muted" style={{ fontSize: '0.75rem', lineHeight: 1.4 }}>
+                  Profile, friends &amp; active games stay synced across Web and Android.
+                </span>
                 <button
                   type="button"
-                  class={`seg-pill ${authTab === 'signin' ? 'active' : ''}`}
-                  style={{ flex: 1 }}
-                  onClick={() => setAuthTab('signin')}
+                  class="btn btn-sm"
+                  onClick={() => {
+                    void onSignOut?.().then(() => setMsg('Signed out. Switched to local guest mode.'));
+                  }}
                 >
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  class={`seg-pill ${authTab === 'signup' ? 'active' : ''}`}
-                  style={{ flex: 1 }}
-                  onClick={() => setAuthTab('signup')}
-                >
-                  Create Account
+                  Sign Out
                 </button>
               </div>
-
-              <form class="col" style={{ gap: '0.45rem' }} onSubmit={handleEmailAuth}>
-                <input
-                  type="email"
-                  class="input"
-                  placeholder="Email address"
-                  value={emailInput}
-                  onInput={(e) => setEmailInput((e.target as HTMLInputElement).value)}
-                  required
-                />
-                <input
-                  type="password"
-                  class="input"
-                  placeholder="Password (min 6 characters)"
-                  value={passwordInput}
-                  onInput={(e) => setPasswordInput((e.target as HTMLInputElement).value)}
-                  required
-                  minLength={6}
-                />
-                <button type="submit" class="btn btn-primary btn-sm" disabled={authBusy}>
-                  {authBusy ? 'Please wait...' : authTab === 'signin' ? 'Sign In & Sync' : 'Create Synced Account'}
+            ) : cloudConfigured ? (
+              <div class="col" style={{ gap: '0.42rem' }}>
+                <button
+                  type="button"
+                  class="btn btn-google"
+                  disabled={authBusy}
+                  onClick={async () => {
+                    if (!onSignInGoogle) return;
+                    setAuthBusy(true);
+                    const res = await onSignInGoogle();
+                    if (!res.ok) {
+                      setMsg(res.error);
+                      setAuthBusy(false);
+                    }
+                  }}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
+                    <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.25-.96 2.3-2.04 3.01l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.47 0-.71-.06-1.4-.19-2.06H12z" />
+                    <path fill="#34A853" d="M12 22c2.75 0 5.06-.91 6.75-2.47l-3.3-2.56c-.91.61-2.08.98-3.45.98-2.65 0-4.9-1.79-5.7-4.2H2.89v2.64C4.57 19.72 8.01 22 12 22z" />
+                    <path fill="#FBBC05" d="M6.3 13.75A6.01 6.01 0 0 1 5.98 12c0-.61.11-1.2.32-1.75V7.61H2.89A9.99 9.99 0 0 0 2 12c0 1.61.39 3.13 1.07 4.39l3.23-2.64z" />
+                    <path fill="#4285F4" d="M12 6.05c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.05 3.01 14.74 2 12 2 8.01 2 4.57 4.28 2.89 7.61l3.41 2.64c.8-2.41 3.05-4.2 5.7-4.2z" />
+                  </svg>
+                  Continue with Google
                 </button>
-              </form>
-            </div>
-          ) : (
-            <span class="muted" style={{ fontSize: '0.76rem', lineHeight: 1.45 }}>
-              Playing in local guest mode. Add your Supabase URL &amp; anon key in <code>.env</code> to enable Google/Email login and cross-device sync.
-            </span>
-          )}
-        </div>
 
-        {/* Clean Stacked Friend QR -> Same-width Code -> Copy & Share Link */}
-        <div class="offline-card col" style={{ alignItems: 'center', gap: '0.6rem' }}>
-          <span class="field-label">My Friend QR &amp; Code</span>
-          {myQrUrl && (
-            <div class="qr-box" style={{ padding: '0.55rem' }}>
-              <img src={myQrUrl} alt="My Friend QR" width={160} height={160} />
-            </div>
-          )}
-          <div class="friend-code-pill tabular">{myFriendCode}</div>
-          <div class="lobby-action-grid cols-2" style={{ width: '100%' }}>
-            <button
-              type="button"
-              class="btn btn-sm"
-              onClick={() => {
-                void navigator.clipboard?.writeText(myFriendCode);
-                setMsg('Copied your friend code!');
-              }}
-            >
-              Copy Code
-            </button>
-            <button
-              type="button"
-              class="btn btn-primary btn-sm"
-              onClick={() => {
-                const shareUrl = `${window.location.origin}${window.location.pathname}#addfriend=${encodeURIComponent(myFriendCode)}`;
-                if (navigator.share) {
-                  void navigator.share({ title: 'Add me on Twenty-Nine', url: shareUrl }).catch(() => {});
-                } else {
-                  void navigator.clipboard?.writeText(shareUrl);
-                  setMsg('Copied friend invite link!');
-                }
-              }}
-            >
-              Share Link
-            </button>
+                <div class="seg-pills" style={{ width: '100%', justifyContent: 'center' }}>
+                  <button
+                    type="button"
+                    class={`seg-pill ${authTab === 'signin' ? 'active' : ''}`}
+                    style={{ flex: 1 }}
+                    onClick={() => setAuthTab('signin')}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    class={`seg-pill ${authTab === 'signup' ? 'active' : ''}`}
+                    style={{ flex: 1 }}
+                    onClick={() => setAuthTab('signup')}
+                  >
+                    Create
+                  </button>
+                </div>
+
+                <form class="col" style={{ gap: '0.36rem' }} onSubmit={handleEmailAuth}>
+                  <input
+                    type="email"
+                    class="input"
+                    placeholder="Email address"
+                    value={emailInput}
+                    onInput={(e) => setEmailInput((e.target as HTMLInputElement).value)}
+                    required
+                  />
+                  <input
+                    type="password"
+                    class="input"
+                    placeholder="Password (6+ chars)"
+                    value={passwordInput}
+                    onInput={(e) => setPasswordInput((e.target as HTMLInputElement).value)}
+                    required
+                    minLength={6}
+                  />
+                  <button type="submit" class="btn btn-primary btn-sm" disabled={authBusy}>
+                    {authBusy ? 'Please wait...' : authTab === 'signin' ? 'Sign In & Sync' : 'Create Account'}
+                  </button>
+                </form>
+              </div>
+            ) : (
+              <span class="muted" style={{ fontSize: '0.75rem', lineHeight: 1.4 }}>
+                Local guest mode. Configure Supabase in <code>.env</code> for cloud sync.
+              </span>
+            )}
           </div>
         </div>
 
