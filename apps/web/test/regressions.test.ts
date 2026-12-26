@@ -331,5 +331,10 @@ describe('Web & Android Critical Regression Guards', () => {
     expect(lobbySrc).toContain('Search friends to invite');
     expect(cssSrc).toContain('.friends-scroll-list');
     expect(cssSrc).toContain('.home-friends-list');
+
+    // 4th (last) card played in a trick resolves synchronously during render so cards 1-3 never unmount/re-animate
+    expect(tableSrc).toContain('const justCompletedTrick =');
+    expect(tableSrc).toContain('resolvingTrick ?? justCompletedTrick');
+    expect(tableSrc).toContain('clearTrickTimers()');
   });
 });

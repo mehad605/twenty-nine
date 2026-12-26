@@ -228,6 +228,7 @@ export function TableView({
 
   const logIdRef = useRef(1);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const trickTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const schedule = (fn: () => void, ms: number) => {
     const id = setTimeout(fn, ms);
@@ -235,10 +236,22 @@ export function TableView({
     return id;
   };
 
+  const clearTrickTimers = () => {
+    for (const id of trickTimersRef.current) clearTimeout(id);
+    trickTimersRef.current = [];
+  };
+
+  const scheduleTrick = (fn: () => void, ms: number) => {
+    const id = setTimeout(fn, ms);
+    trickTimersRef.current.push(id);
+    return id;
+  };
+
   useEffect(() => {
     return () => {
       for (const id of timersRef.current) clearTimeout(id);
       timersRef.current = [];
+      clearTrickTimers();
     };
   }, []);
 
@@ -270,7 +283,7 @@ export function TableView({
       setFlyingDealCards(true);
       setDealingWave((w) => w + 1);
       triggerDealSounds();
-      schedule(() => setFlyingDealCards(false), 1200);
+      schedule(() => setFlyingDealCards(false), 1350);
     }
   };
 
@@ -279,7 +292,7 @@ export function TableView({
     setFlyingDealCards(true);
     setDealingWave((w) => w + 1);
     triggerDealSounds();
-    schedule(() => setFlyingDealCards(false), 1200);
+    schedule(() => setFlyingDealCards(false), 1350);
   };
 
   useEffect(() => {
@@ -386,13 +399,14 @@ export function TableView({
             text: `${seatName(ev.winner)} took trick #${ev.trickIndex + 1} (+${ev.points} pts)`
           });
           if (hand?.lastCompletedTrick) {
+            clearTrickTimers();
             setResolvingTrick(hand.lastCompletedTrick);
             setSweeping(false);
-            schedule(() => setSweeping(true), 950);
-            schedule(() => {
+            scheduleTrick(() => setSweeping(true), 820);
+            scheduleTrick(() => {
               setResolvingTrick(null);
               setSweeping(false);
-            }, 1780);
+            }, 1620);
           }
           break;
         case 'HAND_ENDED':
@@ -504,10 +518,19 @@ export function TableView({
     needLine = remainingNeeded === 0 ? `Made · ${bidderPts}/${target}` : `${bidderPts} / ${target}`;
   }
 
-  const displayedTrick =
-    resolvingTrick && hand.currentTrick.plays.length === 0 ? resolvingTrick : hand.currentTrick;
-  const isShowingResolved = displayedTrick === resolvingTrick && resolvingTrick !== null;
-  const sweepDir = isShowingResolved && resolvingTrick?.winner !== null ? seatDir(resolvingTrick.winner) : null;
+  // Synchronously preserve the just-completed 4-card trick on the exact render frame the 4th card lands
+  // so the first 3 cards NEVER unmount/re-animate and ONLY the 4th player's card flies in cleanly!
+  const justCompletedTrick =
+    hand.currentTrick.plays.length === 0 &&
+    hand.lastCompletedTrick !== null &&
+    latestEvents.some((e) => e.type === 'TRICK_WON')
+      ? hand.lastCompletedTrick
+      : null;
+  const activeResolvedTrick =
+    hand.currentTrick.plays.length === 0 ? (resolvingTrick ?? justCompletedTrick) : null;
+  const displayedTrick = activeResolvedTrick ?? hand.currentTrick;
+  const isShowingResolved = activeResolvedTrick !== null;
+  const sweepDir = isShowingResolved && activeResolvedTrick.winner !== null ? seatDir(activeResolvedTrick.winner) : null;
 
   const latestNews =
     isMyTurn
@@ -816,7 +839,7 @@ export function TableView({
         <div class={`k-trick-layer ${sweeping && sweepDir ? `sweep-to-${sweepDir}` : ''}`}>
           {displayedTrick.plays.map((p) => {
             const dir = seatDir(p.seat);
-            const isWin = isShowingResolved && resolvingTrick?.winner === p.seat;
+            const isWin = isShowingResolved && activeResolvedTrick?.winner === p.seat;
             const slotId = dir === 'bottom' ? 'p0' : dir === 'right' ? 'p1' : dir === 'top' ? 'p2' : 'p3';
             return (
               <div key={`${displayedTrick.index}-${p.seat}-${p.card.id}`} class="k-slot" id={slotId}>
@@ -835,9 +858,9 @@ export function TableView({
           })}
         </div>
 
-        {isShowingResolved && !sweeping && resolvingTrick?.winner !== null && (
+        {isShowingResolved && !sweeping && activeResolvedTrick?.winner !== null && (
           <div class="trick-win-ribbon">
-            {lobby.seats[resolvingTrick.winner].nickname} takes the trick · +{resolvingTrick.points} pts
+            {lobby.seats[activeResolvedTrick.winner].nickname} takes the trick · +{activeResolvedTrick.points} pts
           </div>
         )}
 
