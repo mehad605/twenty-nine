@@ -315,12 +315,13 @@ describe('Web & Android Critical Regression Guards', () => {
     expect(cssSrc).toContain(':root[data-platform="android"] .profile-hero-card');
     expect(cssSrc).toContain(':root[data-platform="android"] .home-hero-banner');
 
-    // Searchable & scrollable Friends list (200+ friends support) + inline Home Friends with Active/In Game/Offline legend & fast BarcodeDetector QR scanner
+    // Searchable & scrollable Friends list (200+ friends support) + compact Add Friends modal + inline Home Friends with Active/In Game/Offline legend & fast BarcodeDetector QR scanner
     const modalsSrc = read('apps/web/src/components/Modals.tsx');
     const qrSrc = read('apps/web/src/components/QrScannerModal.tsx');
-    expect(modalsSrc).toContain('friends-search-bar');
-    expect(modalsSrc).toContain('friends-scroll-list');
+    expect(modalsSrc).toContain('Add Friends');
+    expect(modalsSrc).toContain('modal-card-compact');
     expect(appSrc).toContain('home-friends-list');
+    expect(appSrc).toContain('friends-search-toggle');
     expect(appSrc).toContain('friends-legend-bar');
     expect(appSrc).toContain('friend-status-pill');
     expect(appSrc).toContain('tile-lan-host');
@@ -328,21 +329,27 @@ describe('Web & Android Critical Regression Guards', () => {
     expect(appSrc).toContain('Join Local Table');
     expect(qrSrc).toContain('BarcodeDetector');
     expect(qrSrc).toContain("focusMode: 'continuous'");
-    expect(lobbySrc).toContain('Search friends to invite');
-    expect(cssSrc).toContain('.friends-scroll-list');
+    expect(lobbySrc).toContain('Search online friends');
+    expect(lobbySrc).toContain('friends-search-toggle');
     expect(cssSrc).toContain('.home-friends-list');
+    expect(cssSrc).toContain('.friends-search-toggle');
 
-    // 4th (last) card played in a trick resolves synchronously during render so cards 1-3 never unmount/re-animate
+    // 4th (last) card played in a trick resolves synchronously during render so cards 1-3 never unmount/re-animate,
+    // and dismissedTrickKey prevents the completed trick from re-appearing after the sweep ends
     expect(tableSrc).toContain('const justCompletedTrick =');
     expect(tableSrc).toContain('resolvingTrick ?? justCompletedTrick');
     expect(tableSrc).toContain('clearTrickTimers()');
+    expect(tableSrc).toContain('lastCompletedKey !== dismissedTrickKey');
+    expect(tableSrc).toContain('setDismissedTrickKey(trickKey)');
 
-    // Mutual friend requests + persistent offline-safe Notifications bell modal
+    // Mutual friend requests: scanning QR never bypasses acceptance (stale friendship links are blocked by pending requests)
     const cloudSrc = read('packages/net/src/cloud.ts');
     expect(cloudSrc).toContain("export const FRIEND_REQUEST_ROOM_CODE = '__FRIEND_REQ__'");
     expect(cloudSrc).toContain('async respondToFriendRequest(');
     expect(cloudSrc).toContain('async refreshFriendRequests(');
     expect(cloudSrc).toContain('const mutualLinks = outLinks.filter');
+    expect(cloudSrc).toContain('!pendingPeerIds.has(String(l.friend_id))');
+    expect(cloudSrc).toContain('if (hasIncomingPending)');
     expect(appSrc).toContain('top-notif-btn');
     expect(appSrc).toContain('notif-count-badge');
     expect(appSrc).toContain('<NotificationsModal');
@@ -350,9 +357,33 @@ describe('Web & Android Critical Regression Guards', () => {
     expect(modalsSrc).toContain('Accept');
     expect(modalsSrc).toContain('Reject');
 
-    // Invite toast uses theme surface contrast, joining shows spinner, guest seat syncs on LOBBY_UPDATE, side-by-side lobby QR actions, prominent rules chevron
+    // Same-room invite protection: seated players cannot be invited to their own room and accepting same-room invite never crashes
+    expect(appSrc).toContain('is already in this room.');
+    expect(appSrc).toContain('You are already in table');
+    expect(lobbySrc).toContain('!seatedPlayerIds.has(f.playerId)');
+
+    // Automatic host migration works both in-lobby and mid-game with instant synchronous in-place promotion
     const sessionSrc = read('packages/net/src/session.ts');
     expect(sessionSrc).toContain('this.assignedSeat = mySeatEntry.seat');
+    expect(sessionSrc).toContain('restoredLobby?: LobbySnapshot | null');
+    expect(sessionSrc).toContain('migrationGraceUntilMs');
+    expect(sessionSrc).toContain('detach(): void');
+    expect(appSrc).toContain('guestCtrlRef.current?.detach()');
+    expect(appSrc).toContain('if (restoredCheckpoint) {\n        host.startMatch();\n      }');
+
+    // Redesigned unified Lobby card: 3-column header (Open/Full | Centered Code | Leave), centered QR + Copy, online-only Friends with + Add & Search icon
+    expect(lobbySrc).not.toContain('class="lobby-topbar"');
+    expect(lobbySrc).not.toContain('+ Find Friends');
+    expect(lobbySrc).not.toContain('Invite Friends');
+    expect(lobbySrc).toContain('lobby-card-topbar');
+    expect(lobbySrc).toContain('lobby-card-top-left');
+    expect(lobbySrc).toContain('lobby-card-top-right');
+    expect(lobbySrc).toContain('isRoomFull');
+
+    // "Your turn" news bar stays cleanly visible above raised playable cards
+    expect(cssSrc).toContain('padding-top: 22px;');
+
+    // Invite toast uses theme surface contrast, joining shows spinner, side-by-side lobby QR actions, prominent rules chevron
     expect(appSrc).toContain('setCreatingTableMsg(`Joining ${code}...`)');
     expect(lobbySrc).toContain('lobby-rules-chevron-btn');
     expect(lobbySrc).toContain('lobby-qr-actions');

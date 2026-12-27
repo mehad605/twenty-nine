@@ -956,6 +956,7 @@ interface FriendsModalProps {
   profile: StoredProfile;
   friendPresence?: Record<string, FriendStatusView>;
   inRoom?: boolean;
+  seatedPlayerIds?: readonly string[];
   onAddFriend: (
     code: string
   ) => Promise<{ ok: true; friend: SavedFriend; status?: 'pending' | 'accepted' } | { ok: false; error: string }>;
@@ -972,36 +973,13 @@ function presenceLabel(info?: FriendStatusView): { text: string; dotClass: strin
 }
 
 export function FriendsModal({
-  profile,
-  friendPresence = {},
-  inRoom = false,
   onAddFriend,
-  onRemoveFriend,
-  onInviteFriend,
   onClose
 }: FriendsModalProps) {
   const [friendCodeInput, setFriendCodeInput] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
   const [adding, setAdding] = useState(false);
-  const [invitedIds, setInvitedIds] = useState<Record<string, boolean>>({});
   const [msg, setMsg] = useState('');
   const [scanningFriendQr, setScanningFriendQr] = useState(false);
-
-  const getStatus = (f: SavedFriend): FriendStatusView | undefined =>
-    friendPresence[f.playerId] ?? friendPresence[f.pairSecret];
-
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filteredFriends = normalizedQuery
-    ? profile.friends.filter(
-        (f) =>
-          f.nickname.toLowerCase().includes(normalizedQuery) ||
-          f.playerId.toLowerCase().includes(normalizedQuery)
-      )
-    : profile.friends;
-
-  const totalOnlineCount = profile.friends.filter((f) => Boolean(getStatus(f)?.online)).length;
-  const onlineList = filteredFriends.filter((f) => Boolean(getStatus(f)?.online));
-  const offlineList = filteredFriends.filter((f) => !getStatus(f)?.online);
 
   const handleAdd = async (code: string) => {
     if (!code.trim() || adding) return;
@@ -1024,37 +1002,20 @@ export function FriendsModal({
     }
   };
 
-  const triggerInvite = (f: SavedFriend) => {
-    onInviteFriend(f);
-    setInvitedIds((prev) => ({ ...prev, [f.playerId]: true }));
-    setMsg(inRoom ? `Invited ${f.nickname} to your table!` : `Creating table & inviting ${f.nickname}...`);
-    setTimeout(() => {
-      setInvitedIds((prev) => ({ ...prev, [f.playerId]: false }));
-    }, 4000);
-  };
-
   return (
     <div class="modal-backdrop" onClick={onClose}>
-      <div class="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div class="modal-card modal-card-compact" onClick={(e) => e.stopPropagation()}>
         <div class="modal-header">
-          <div class="row" style={{ gap: '0.5rem' }}>
-            <h3 class="modal-title">Friends</h3>
-            <span class="hud-pill accent">{totalOnlineCount} Online</span>
-            {profile.friends.length > 0 && (
-              <span class="muted" style={{ fontSize: '0.78rem', fontWeight: 700 }}>
-                ({profile.friends.length})
-              </span>
-            )}
-          </div>
-          <button type="button" class="btn btn-sm btn-ghost" onClick={onClose}>
-            ✕
+          <h3 class="modal-title">Add Friends</h3>
+          <button type="button" class="btn btn-sm btn-ghost profile-close-btn" onClick={onClose} aria-label="Close">
+            <IconClose size={15} />
           </button>
         </div>
 
-        {/* Clean Add Friend Box: Code Input + 1 Scan QR Button */}
+        {/* Compact Add Friend Box: Code Input + Scan Friend QR (no extra empty space below) */}
         <div class="social-add-box col" style={{ gap: '0.55rem' }}>
           <span class="field-label">Find Friend by Code or QR (from their Profile)</span>
-          <div class="row">
+          <div class="row" style={{ gap: '0.45rem' }}>
             <input
               class="input"
               style={{ flex: 1 }}
@@ -1078,125 +1039,6 @@ export function FriendsModal({
             Scan Friend QR
           </button>
         </div>
-
-        {profile.friends.length === 0 ? (
-          <div class="social-empty">
-            <strong>No friends added yet</strong>
-            <span class="muted">Scan a friend's QR or enter their code to see when they're online and invite them to your table.</span>
-          </div>
-        ) : (
-          <div class="col" style={{ gap: '0.55rem' }}>
-            {/* Quick Friend Search (scales smoothly to 200+ friends) */}
-            <div class="friends-search-bar">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <input
-                type="search"
-                class="friends-search-input"
-                aria-label="Search friends"
-                placeholder={`Search ${profile.friends.length} friends by name...`}
-                value={searchQuery}
-                onInput={(e) => setSearchQuery((e.target as HTMLInputElement).value)}
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  class="friends-search-clear"
-                  aria-label="Clear search"
-                  onClick={() => setSearchQuery('')}
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-
-            {filteredFriends.length === 0 ? (
-              <div class="social-empty">
-                <strong>No friends match &ldquo;{searchQuery.trim()}&rdquo;</strong>
-                <span class="muted">Try another name or clear your search.</span>
-              </div>
-            ) : (
-              <div class="friends-scroll-list">
-                {onlineList.length > 0 && (
-                  <div class="col" style={{ gap: '0.4rem' }}>
-                    <span class="social-section-label">ONLINE NOW — {onlineList.length}</span>
-                    {onlineList.map((f) => {
-                      const st = presenceLabel(getStatus(f));
-                      const isInvited = Boolean(invitedIds[f.playerId]);
-                      return (
-                        <div class="friend-card online" key={f.playerId}>
-                          <div class="row" style={{ gap: '0.6rem', minWidth: 0 }}>
-                            <div class="friend-avatar-wrap">
-                              <PortraitAvatar avatarKey={f.avatar} seedIndex={1} size={40} />
-                              <span class={`online-dot ${st.dotClass} friend-status-pin`} />
-                            </div>
-                            <div class="col" style={{ gap: '0.12rem', minWidth: 0 }}>
-                              <strong class="friend-name">{f.nickname}</strong>
-                              <span class={`friend-status-pill is-${st.dotClass}`}>
-                                <span class={`online-dot ${st.dotClass}`} />
-                                {st.text}
-                              </span>
-                            </div>
-                          </div>
-                          <div class="row" style={{ gap: '0.35rem', flexShrink: 0 }}>
-                            <button
-                              type="button"
-                              class={`btn btn-sm ${isInvited ? '' : 'btn-primary'}`}
-                              disabled={isInvited}
-                              onClick={() => triggerInvite(f)}
-                            >
-                              {isInvited ? 'Invited ✓' : inRoom ? 'Invite' : 'Play'}
-                            </button>
-                            <button
-                              type="button"
-                              class="btn btn-ghost btn-sm"
-                              title="Remove friend"
-                              onClick={() => onRemoveFriend(f)}
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {offlineList.length > 0 && (
-                  <div class="col" style={{ gap: '0.4rem' }}>
-                    <span class="social-section-label">OFFLINE — {offlineList.length}</span>
-                    {offlineList.map((f) => (
-                      <div class="friend-card" key={f.playerId}>
-                        <div class="row" style={{ gap: '0.6rem', minWidth: 0 }}>
-                          <div class="friend-avatar-wrap">
-                            <PortraitAvatar avatarKey={f.avatar} seedIndex={2} size={38} />
-                            <span class="online-dot offline friend-status-pin" />
-                          </div>
-                          <div class="col" style={{ gap: '0.1rem', minWidth: 0 }}>
-                            <strong class="friend-name">{f.nickname}</strong>
-                            <span class="friend-sub">Offline</span>
-                          </div>
-                        </div>
-                        <div class="row" style={{ gap: '0.35rem', flexShrink: 0 }}>
-                          <button
-                            type="button"
-                            class="btn btn-ghost btn-sm"
-                            title="Remove friend"
-                            onClick={() => onRemoveFriend(f)}
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
 
         {msg && <div class="notice-bar">{msg}</div>}
 

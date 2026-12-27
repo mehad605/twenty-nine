@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.3] - 2026-12-27
+
+### Added
+- **Redesigned Unified Host Lobby Card (Web & Android):** Removed the redundant floating top bar and unified **Open / Locked** (auto-locking to **`Full`** at 4/4 players), centered **Room Name**, and **Leave** into one balanced 3-column header above the centered QR code, side-by-side **Copy Code / Copy Link**, and an internal-scrolling online-only **Friends** section with a **`🔍`** search toggle and **`+ Add`** button.
+- **Compact `Add Friends` Modal & Searchable Friends Cards:** Streamlined the **`+ Add`** popup into a compact **`Add Friends`** modal (code + QR scanner with zero empty space below) and added a **`🔍`** search toggle on both the Home and Lobby Friends cards. Home Friends now sorts **Online & In Game** together alphabetically above **Offline** alphabetically.
+
+### Improved & Fixed
+- **Strict Friend Request Acceptance:** Scanning a friend QR or opening `#addfriend=` links now always requires explicit **Accept** — stale one-way friendship rows can no longer bypass friend requests.
+- **Instant In-Place Host Migration (Lobby & Mid-Game):** Leaving a lobby or active match as host now immediately hands host authority to the next connected human player synchronously on the live transport (preserving rules, seats, and match scores) with zero disconnect flash.
+- **Prevented Same-Room Invites & Self-Invite Crash:** Friends already seated in your room are hidden from lobby/in-game invite lists, and accepting an invite for your current room is safely ignored.
+- **Fixed Trick Cards Re-Appearing After Sweep:** Completed 4-card tricks stay cleared after sweeping to the winner instead of popping back up until the next card is played.
+- **Fixed `Your turn` Label Clearance:** Raised playable hand cards no longer cover the `"Your turn"` prompt at the start of a turn.
+- **Automated Regression Suite:** Expanded `npm run test:ci` to **43/43** passing tests including behavioral lobby host-handover coverage.
+
 ## [1.4.2] - 2026-12-27
 
 ### Added

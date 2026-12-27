@@ -762,4 +762,79 @@ describe('Protocol, Themes & Multiplayer Session', () => {
       else g.Capacitor = prevCap;
     }
   });
+
+  it('hands over host authority to the next human player even when host leaves in the lobby', () => {
+    const bus = new MockBus();
+    const hostT = new MockTransport('host-peer', bus);
+    const guestT = new MockTransport('guest-peer', bus);
+    const host = new HostTableController(
+      hostT,
+      { playerId: 'p_host', nickname: 'Host', avatar: 'p1' },
+      {
+        onLobbyChange: () => {},
+        onViewChange: () => {},
+        onEmote: () => {},
+        onNotice: () => {}
+      },
+      { minBid: 15, turnTimerSeconds: 45 },
+      null,
+      10
+    );
+
+    let becameHostReason: string | null = null;
+    let receivedLobby: LobbySnapshot | null = null;
+    const guest = new GuestTableController(
+      guestT,
+      { playerId: 'p_guest', nickname: 'Guest', avatar: 'p2' },
+      'tok_guest_123456',
+      {
+        onLobbyChange: () => {},
+        onViewChange: () => {},
+        onEmote: () => {},
+        onNotice: () => {},
+        onBecomeHost: (_cp, reason, lastLobby) => {
+          becameHostReason = reason;
+          receivedLobby = lastLobby ?? null;
+        }
+      }
+    );
+
+    bus.connect('host-peer', 'guest-peer');
+    expect(guest.getAssignedSeat()).toBe(1);
+
+    // Host leaves BEFORE match starts -> must hand over host to the human guest
+    host.destroy();
+
+    expect(becameHostReason).toBe('HOST_LEFT');
+    expect(receivedLobby).not.toBeNull();
+    expect(receivedLobby!.rules.minBid).toBe(15);
+    expect(receivedLobby!.rules.turnTimerSeconds).toBe(45);
+
+    // New host initializes from restoredLobby keeping rules & own seat while previous host reverts to bot
+    const newBus = new MockBus();
+    const newHostT = new MockTransport('new-host-peer', newBus);
+    const newHost = new HostTableController(
+      newHostT,
+      { playerId: 'p_guest', nickname: 'Guest', avatar: 'p2' },
+      {
+        onLobbyChange: () => {},
+        onViewChange: () => {},
+        onEmote: () => {},
+        onNotice: () => {}
+      },
+      {},
+      null,
+      10,
+      receivedLobby
+    );
+
+    const newLobby = newHost.getLobby();
+    expect(newLobby.rules.minBid).toBe(15);
+    expect(newLobby.seats[1].playerId).toBe('p_guest');
+    expect(newLobby.seats[1].isHost).toBe(true);
+    expect(newLobby.seats[0].isBot).toBe(true);
+
+    newHost.destroy();
+    guest.destroy();
+  });
 });

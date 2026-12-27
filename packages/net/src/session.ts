@@ -33,7 +33,11 @@ export interface TableControllerListener {
   onNotice(message: string): void;
   onHostLost?(checkpoint: MatchCheckpoint | null): void;
   /** Fired on the single deterministically elected human guest to automatically assume host authority. */
-  onBecomeHost?(checkpoint: MatchCheckpoint | null, reason: 'HOST_LEFT' | 'HOST_IDLE' | 'HOST_DROPPED'): void;
+  onBecomeHost?(
+    checkpoint: MatchCheckpoint | null,
+    reason: 'HOST_LEFT' | 'HOST_IDLE' | 'HOST_DROPPED',
+    lastLobby?: LobbySnapshot | null
+  ): void;
   /** Fired on a joining guest when the match is already in progress so they can confirm rejoin or request a bot seat. */
   onMidGameJoinPrompt?(prompt: Extract<WireMessage, { type: 'MID_GAME_JOIN_PROMPT' }>): void;
   /** Fired on all connected human players when a mid-game seat-join approval vote starts, updates, or clears. */
@@ -98,6 +102,7 @@ export class HostTableController {
   } | null = null;
   private readySeats = new Set<Seat>();
   private turnDeadlineMs: number | null = null;
+  private migrationGraceUntilMs = 0;
   private unsubs: (() => void)[] = [];
 
   constructor(
@@ -106,7 +111,8 @@ export class HostTableController {
     listener: TableControllerListener,
     initialRules: Partial<GameRules> = {},
     restoredCheckpoint?: MatchCheckpoint | null,
-    botDelayMs = 650
+    botDelayMs = 650,
+    restoredLobby?: LobbySnapshot | null
   ) {
     this.transport = transport;
     this.hostIdentity = hostIdentity;
@@ -114,9 +120,12 @@ export class HostTableController {
     this.botDelayMs = botDelayMs;
     this.rules = restoredCheckpoint
       ? { ...restoredCheckpoint.rules }
-      : { ...DEFAULT_RULES, ...initialRules };
+      : restoredLobby
+        ? { ...restoredLobby.rules }
+        : { ...DEFAULT_RULES, ...initialRules };
 
     if (restoredCheckpoint) {
+      this.migrationGraceUntilMs = Date.now() + 12_000;
       // Preserve every player's original seat/team across host handover so rejoining players return to their exact seat
       this.seats = restoredCheckpoint.seats.map((entry) => {
         if (entry.playerId === hostIdentity.playerId) {
@@ -137,6 +146,30 @@ export class HostTableController {
           };
         }
         return { ...entry, isHost: false };
+      }) as [SeatAssignment, SeatAssignment, SeatAssignment, SeatAssignment];
+    } else if (restoredLobby) {
+      this.locked = restoredLobby.locked;
+      this.seats = restoredLobby.seats.map((entry) => {
+        if (entry.playerId === hostIdentity.playerId) {
+          return {
+            ...entry,
+            nickname: hostIdentity.nickname || entry.nickname,
+            avatar: hostIdentity.avatar,
+            isBot: false,
+            isHost: true,
+            connected: true
+          };
+        }
+        // Revert departed previous host (or any unattached seat) to an open bot seat; other guests will rejoin automatically
+        return {
+          seat: entry.seat,
+          playerId: null,
+          nickname: BOT_NAMES[entry.seat]!,
+          avatar: BOT_AVATARS[entry.seat]!,
+          isBot: true,
+          isHost: false,
+          connected: true
+        };
       }) as [SeatAssignment, SeatAssignment, SeatAssignment, SeatAssignment];
     } else {
       this.seats = [0, 1, 2, 3].map((idx) => {
@@ -332,8 +365,10 @@ export class HostTableController {
       [...this.readySeats]
     );
     let delayTransportClose = false;
-    if (nextHost && nextHost.playerId && this.match) {
-      this.broadcastCheckpoint();
+    if (nextHost && nextHost.playerId) {
+      if (this.match) {
+        this.broadcastCheckpoint();
+      }
       this.transport.broadcast({
         type: 'HOST_HANDOVER',
         nextHostPlayerId: nextHost.playerId,
@@ -352,9 +387,9 @@ export class HostTableController {
     for (const u of this.unsubs) u();
     this.unsubs = [];
     if (delayTransportClose) {
-      // Allow WebRTC/MQTT transport a brief window to flush CHECKPOINT & HOST_HANDOVER before closing
+      // Allow WebRTC/MQTT transport enough time to flush CHECKPOINT & HOST_HANDOVER before closing
       const t = this.transport;
-      setTimeout(() => t.destroy(), 120);
+      setTimeout(() => t.destroy(), 350);
     } else {
       this.transport.destroy();
     }
@@ -495,9 +530,8 @@ export class HostTableController {
     if (existingSeat) {
       const savedToken = this.playerTokens.get(msg.identity.playerId);
       if (!savedToken || savedToken === msg.sessionToken) {
-        // If match is already in progress and their seat is disconnected (played by bot),
-        // prompt them cleanly ("Game is already in progress — rejoin your seat?")
-        if (this.match !== null && !existingSeat.connected) {
+        // During the post-host-migration grace window, auto-reseat returning players seamlessly without a popup
+        if (this.match !== null && !existingSeat.connected && Date.now() >= this.migrationGraceUntilMs) {
           this.pendingJoinPeers.set(peerId, {
             identity: msg.identity,
             sessionToken: msg.sessionToken
@@ -1130,7 +1164,7 @@ export class GuestTableController {
     if (elected && elected.playerId === this.identity.playerId) {
       this.listener.onNotice('You are now the host!');
       if (this.listener.onBecomeHost) {
-        this.listener.onBecomeHost(this.lastCheckpoint, 'HOST_DROPPED');
+        this.listener.onBecomeHost(this.lastCheckpoint, 'HOST_DROPPED', this.lastLobby);
       } else {
         this.listener.onHostLost?.(this.lastCheckpoint);
       }
@@ -1196,10 +1230,21 @@ export class GuestTableController {
     });
   }
 
-  destroy(): void {
-    if (this.hostLostTimer) clearTimeout(this.hostLostTimer);
+  /**
+   * Detaches guest listeners without destroying the underlying transport so the
+   * promoted guest can assume HostTableController synchronously in-place (0ms handover).
+   */
+  detach(): void {
+    if (this.hostLostTimer) {
+      clearTimeout(this.hostLostTimer);
+      this.hostLostTimer = null;
+    }
     for (const u of this.unsubs) u();
     this.unsubs = [];
+  }
+
+  destroy(): void {
+    this.detach();
     this.transport.destroy();
   }
 
@@ -1243,6 +1288,14 @@ export class GuestTableController {
         }
         break;
       case 'LOBBY_UPDATE':
+        if (!this.hostPeerId) {
+          // Newly elected host took over on the live transport — re-attach automatically!
+          this.hostPeerId = peerId;
+          this.lastLobby = msg.lobby;
+          this.listener.onLobbyChange(msg.lobby);
+          this.sendJoin(peerId);
+          break;
+        }
         if (peerId === this.hostPeerId) {
           this.lastLobby = msg.lobby;
           const mySeatEntry = msg.lobby.seats.find((s) => s.playerId === this.identity.playerId);
@@ -1278,7 +1331,7 @@ export class GuestTableController {
               : 'Previous host left — you are now the host!'
           );
           if (this.listener.onBecomeHost) {
-            this.listener.onBecomeHost(this.lastCheckpoint, msg.reason);
+            this.listener.onBecomeHost(this.lastCheckpoint, msg.reason, this.lastLobby);
           } else {
             this.listener.onHostLost?.(this.lastCheckpoint);
           }

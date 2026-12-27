@@ -201,6 +201,7 @@ export function App() {
   const [midGameRequesting, setMidGameRequesting] = useState<boolean>(false);
   const [seatJoinRequest, setSeatJoinRequest] = useState<PendingSeatJoinRequest | null>(null);
   const [homeFriendSearch, setHomeFriendSearch] = useState('');
+  const [showHomeFriendSearch, setShowHomeFriendSearch] = useState(false);
   const [homeInvitedIds, setHomeInvitedIds] = useState<Record<string, boolean>>({});
   const [incomingInvite, setIncomingInvite] = useState<{
     id?: string;
@@ -332,6 +333,9 @@ export function App() {
         setCloudPresence(next);
       },
       onInviteReceived: (inv: CloudRoomInvite) => {
+        if (lobbyRef.current && lobbyRef.current.roomCode.toUpperCase() === inv.roomCode.toUpperCase()) {
+          return;
+        }
         setIncomingInvite({
           id: inv.id,
           fromPlayerId: inv.fromUserId,
@@ -436,12 +440,26 @@ export function App() {
     };
   }, [cloudUser, lobby, view, eventSeq, isHost]);
 
-  // Handle #addfriend=XXXX-XXXX share links automatically
+  // Handle #addfriend=XXXX-XXXX share links automatically (always respects mutual friend requests when signed in)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (window.location.hash.startsWith('#addfriend=')) {
       const code = decodeURIComponent(window.location.hash.slice('#addfriend='.length));
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      if (cloudUser && cloudRef.current) {
+        void cloudRef.current.findAndAddFriendByCode(code).then((res) => {
+          if (!res.ok) {
+            setNotice(res.error);
+          } else {
+            setNotice(
+              res.status === 'pending'
+                ? `Friend request sent to ${res.friend.nickname}!`
+                : `You and ${res.friend.nickname} are now friends!`
+            );
+          }
+        });
+        return;
+      }
       const parsed = parseFriendCode(code);
       if (parsed) {
         setProfile((prev) => {
@@ -451,7 +469,7 @@ export function App() {
         setNotice(`Added ${parsed.nickname} to your friends!`);
       }
     }
-  }, []);
+  }, [cloudUser]);
 
   // P2P Serverless Presence & Profile Sync (works even for Guest players without an account!)
   const myOwnPairSecret = useMemo(() => {
@@ -487,7 +505,11 @@ export function App() {
       void subscribeFriendChannel(
         secret,
         (inv) => {
-          if (!cancelled && inv.fromPlayerId !== profileRef.current.identity.playerId) {
+          if (
+            !cancelled &&
+            inv.fromPlayerId !== profileRef.current.identity.playerId &&
+            (!lobbyRef.current || lobbyRef.current.roomCode.toUpperCase() !== inv.roomCode.toUpperCase())
+          ) {
             setIncomingInvite({
               fromPlayerId: inv.fromPlayerId,
               fromNickname: inv.fromNickname,
@@ -632,10 +654,34 @@ export function App() {
       setHostLost(true);
       setHostLostCheckpoint(cp);
     },
-    onBecomeHost: (cp) => {
-      const code = trysteroRef.current?.roomCode ?? lobbyRef.current?.roomCode;
+    onBecomeHost: (cp, _reason, lastLobby) => {
+      const existingTransport = trysteroRef.current;
+      const code = existingTransport?.roomCode ?? lobbyRef.current?.roomCode ?? lastLobby?.roomCode;
+      // Fast synchronous in-place promotion on the existing live transport (0ms handover, no disconnect or flash!)
+      if (existingTransport && code && code !== 'BOT-TABLE' && code !== 'OFFLINE-LAN') {
+        guestCtrlRef.current?.detach();
+        guestCtrlRef.current = null;
+        const p = ensureIdentity();
+        const host = new HostTableController(
+          existingTransport,
+          p.identity,
+          makeListener(),
+          loadSavedRules(),
+          cp,
+          850,
+          lastLobby ?? lobbyRef.current
+        );
+        hostCtrlRef.current = host;
+        setIsHost(true);
+        setHostLost(false);
+        setHostLostCheckpoint(null);
+        if (cp) {
+          host.startMatch();
+        }
+        return;
+      }
       if (code && code !== 'BOT-TABLE' && code !== 'OFFLINE-LAN') {
-        void createOnlineTable(cp, code);
+        void createOnlineTable(cp, code, lastLobby ?? lobbyRef.current);
       } else {
         setHostLost(true);
         setHostLostCheckpoint(cp);
@@ -707,12 +753,13 @@ export function App() {
 
   const createOnlineTable = async (
     restoredCheckpoint?: MatchCheckpoint | null,
-    roomCodeOverride?: string
+    roomCodeOverride?: string,
+    restoredLobby?: LobbySnapshot | null
   ) => {
     cleanupSession();
     const p = ensureIdentity();
     const code = roomCodeOverride || generateFunTableName();
-    setCreatingTableMsg(restoredCheckpoint ? `Taking over ${code}...` : `Creating ${code}...`);
+    setCreatingTableMsg(restoredCheckpoint || restoredLobby ? `Taking over ${code}...` : `Creating ${code}...`);
     try {
       const transport = await TrysteroTransport.connect(code, { turn: p.customTurn });
       trysteroRef.current = transport;
@@ -723,11 +770,16 @@ export function App() {
         makeListener(),
         loadSavedRules(),
         restoredCheckpoint,
-        850
+        850,
+        restoredLobby
       );
       hostCtrlRef.current = host;
       setIsHost(true);
       setCreatingTableMsg('');
+      // When taking over an active match, immediately deal the next hand so players stay in-game seamlessly
+      if (restoredCheckpoint) {
+        host.startMatch();
+      }
     } catch (err) {
       setCreatingTableMsg('');
       setNotice(
@@ -917,6 +969,14 @@ export function App() {
   };
 
   const handleInviteFriend = async (friend: SavedFriend) => {
+    if (
+      lobbyRef.current?.seats.some(
+        (s) => !s.isBot && s.connected && s.playerId === friend.playerId
+      )
+    ) {
+      setNotice(`${friend.nickname} is already in this room.`);
+      return;
+    }
     let targetRoomCode = lobby && lobby.roomCode !== 'BOT-TABLE' && lobby.roomCode !== 'OFFLINE-LAN' ? lobby.roomCode : null;
     if (!targetRoomCode) {
       setModal('none');
@@ -968,6 +1028,11 @@ export function App() {
     setIncomingInvite(null);
     if (inv.source === 'cloud' && inv.id) {
       void cloudRef.current?.respondToInvite(inv.id, 'accepted');
+    }
+    if (lobbyRef.current && lobbyRef.current.roomCode.toUpperCase() === inv.roomCode.toUpperCase()) {
+      setModal('none');
+      setNotice(`You are already in table ${inv.roomCode}.`);
+      return;
     }
     setModal('none');
     void joinOnlineTable(inv.roomCode);
@@ -1349,6 +1414,9 @@ export function App() {
             profile={profile}
             friendPresence={friendPresence}
             inRoom
+            seatedPlayerIds={lobby.seats
+              .filter((s) => !s.isBot && s.connected && s.playerId)
+              .map((s) => s.playerId as string)}
             onAddFriend={handleAddFriend}
             onRemoveFriend={handleRemoveFriend}
             onInviteFriend={(friend) => void handleInviteFriend(friend)}
@@ -1707,9 +1775,9 @@ export function App() {
             <circle cx="98" cy="48" r="3.5" fill="currentColor" opacity="0.22" />
           </svg>
           <div class="home-friends-head">
-            <div class="row" style={{ gap: '0.6rem', alignItems: 'center', minWidth: 0 }}>
+            <div class="row" style={{ gap: '0.55rem', alignItems: 'center', minWidth: 0 }}>
               <span class="friends-icon-badge"><IconUsers size={19} /></span>
-              <div class="row" style={{ gap: '0.45rem', alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
+              <div class="row" style={{ gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
                 <strong style={{ fontSize: '0.98rem', lineHeight: 1.15 }}>Friends</strong>
                 {profile.friends.length > 0 && (
                   <span class="muted" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
@@ -1717,6 +1785,24 @@ export function App() {
                   </span>
                 )}
               </div>
+              <button
+                type="button"
+                class={`friends-search-toggle ${showHomeFriendSearch ? 'is-active' : ''}`}
+                aria-label="Search friends"
+                aria-expanded={showHomeFriendSearch}
+                title="Search friends"
+                onClick={() => {
+                  setShowHomeFriendSearch((v) => {
+                    if (v) setHomeFriendSearch('');
+                    return !v;
+                  });
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+              </button>
             </div>
             <button type="button" class="btn btn-sm btn-primary" onClick={() => setModal('friends')}>
               + Add
@@ -1735,45 +1821,45 @@ export function App() {
             </span>
           </div>
 
+          {showHomeFriendSearch && (
+            <div class="friends-search-bar">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input
+                type="search"
+                class="friends-search-input"
+                aria-label="Search friends"
+                placeholder={profile.friends.length > 0 ? `Search ${profile.friends.length} friends...` : 'Search friends...'}
+                autoFocus
+                value={homeFriendSearch}
+                onInput={(e) => setHomeFriendSearch((e.target as HTMLInputElement).value)}
+              />
+              {homeFriendSearch && (
+                <button
+                  type="button"
+                  class="friends-search-clear"
+                  aria-label="Clear friend search"
+                  onClick={() => setHomeFriendSearch('')}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          )}
+
           {profile.friends.length > 0 && (() => {
             const q = homeFriendSearch.trim().toLowerCase();
             const getStatus = (f: SavedFriend) => friendPresence[f.playerId] ?? friendPresence[f.pairSecret];
-            const statusRank = (f: SavedFriend): number => {
-              const info = getStatus(f);
-              if (!info?.online) return 2;
-              if (info.status === 'in_game' || info.status === 'in_lobby') return 1;
-              return 0;
-            };
+            // Online & In Game are treated as the same online tier (alphabetical), followed by Offline (alphabetical)
+            const statusRank = (f: SavedFriend): number => (getStatus(f)?.online ? 0 : 1);
             const filtered = profile.friends
               .filter((f) => !q || f.nickname.toLowerCase().includes(q) || f.playerId.toLowerCase().includes(q))
-              .sort((a, b) => statusRank(a) - statusRank(b) || a.nickname.localeCompare(b.nickname));
+              .sort((a, b) => statusRank(a) - statusRank(b) || a.nickname.localeCompare(b.nickname, undefined, { sensitivity: 'base' }));
 
             return (
               <div class="col" style={{ gap: '0.5rem', width: '100%' }}>
-                <div class="friends-search-bar">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="11" cy="11" r="8" />
-                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                  </svg>
-                  <input
-                    type="search"
-                    class="friends-search-input"
-                    aria-label="Search friends"
-                    placeholder={`Search ${profile.friends.length} friends...`}
-                    value={homeFriendSearch}
-                    onInput={(e) => setHomeFriendSearch((e.target as HTMLInputElement).value)}
-                  />
-                  {homeFriendSearch && (
-                    <button
-                      type="button"
-                      class="friends-search-clear"
-                      aria-label="Clear friend search"
-                      onClick={() => setHomeFriendSearch('')}
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
 
                 {filtered.length === 0 ? (
                   <span class="muted" style={{ fontSize: '0.78rem', textAlign: 'center', padding: '0.5rem 0' }}>
@@ -1809,22 +1895,33 @@ export function App() {
                               </span>
                             </div>
                           </div>
-                          {isOnline && !isInGame && (
+                          <div class="row" style={{ gap: '0.3rem', flexShrink: 0, alignItems: 'center' }}>
+                            {isOnline && !isInGame && (
+                              <button
+                                type="button"
+                                class={`btn btn-sm ${invited ? '' : 'btn-primary'}`}
+                                disabled={invited}
+                                onClick={() => {
+                                  setHomeInvitedIds((prev) => ({ ...prev, [f.playerId]: true }));
+                                  void handleInviteFriend(f);
+                                  setTimeout(() => {
+                                    setHomeInvitedIds((prev) => ({ ...prev, [f.playerId]: false }));
+                                  }, 4000);
+                                }}
+                              >
+                                {invited ? 'Invited ✓' : 'Play'}
+                              </button>
+                            )}
                             <button
                               type="button"
-                              class={`btn btn-sm ${invited ? '' : 'btn-primary'}`}
-                              disabled={invited}
-                              onClick={() => {
-                                setHomeInvitedIds((prev) => ({ ...prev, [f.playerId]: true }));
-                                void handleInviteFriend(f);
-                                setTimeout(() => {
-                                  setHomeInvitedIds((prev) => ({ ...prev, [f.playerId]: false }));
-                                }, 4000);
-                              }}
+                              class="btn btn-ghost btn-sm friend-remove-btn"
+                              aria-label={`Remove ${f.nickname}`}
+                              title="Remove friend"
+                              onClick={() => handleRemoveFriend(f)}
                             >
-                              {invited ? 'Invited ✓' : 'Play'}
+                              ✕
                             </button>
-                          )}
+                          </div>
                         </div>
                       );
                     })}
@@ -1920,6 +2017,10 @@ export function App() {
             setIncomingInvite(null);
             if (inv.source === 'cloud' && inv.id) {
               void cloudRef.current?.respondToInvite(inv.id, 'accepted');
+            }
+            if (lobbyRef.current && lobbyRef.current.roomCode.toUpperCase() === inv.roomCode.toUpperCase()) {
+              setNotice(`You are already in table ${inv.roomCode}.`);
+              return;
             }
             setRoomInput(inv.roomCode);
             void joinOnlineTable(inv.roomCode);

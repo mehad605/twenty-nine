@@ -215,6 +215,7 @@ export function TableView({
   const [seatSpeeches, setSeatSpeeches] = useState<Partial<Record<Seat, SeatSpeech>>>({});
   const [handLog, setHandLog] = useState<LogEntry[]>([]);
   const [resolvingTrick, setResolvingTrick] = useState<Trick | null>(null);
+  const [dismissedTrickKey, setDismissedTrickKey] = useState<string | null>(null);
   const [sweeping, setSweeping] = useState(false);
   const [trumpBurstSuit, setTrumpBurstSuit] = useState<Suit | null>(null);
   const [trumpFlipping, setTrumpFlipping] = useState(false);
@@ -307,6 +308,7 @@ export function TableView({
           setHandLog([]);
           setSeatSpeeches({});
           setResolvingTrick(null);
+          setDismissedTrickKey(null);
           setSweeping(false);
           triggerShuffleAndDeal(true);
           newLogs.push({
@@ -399,11 +401,14 @@ export function TableView({
             text: `${seatName(ev.winner)} took trick #${ev.trickIndex + 1} (+${ev.points} pts)`
           });
           if (hand?.lastCompletedTrick) {
+            const completed = hand.lastCompletedTrick;
+            const trickKey = `${hand.handNumber}-${completed.index}`;
             clearTrickTimers();
-            setResolvingTrick(hand.lastCompletedTrick);
+            setResolvingTrick(completed);
             setSweeping(false);
             scheduleTrick(() => setSweeping(true), 820);
             scheduleTrick(() => {
+              setDismissedTrickKey(trickKey);
               setResolvingTrick(null);
               setSweeping(false);
             }, 1620);
@@ -520,9 +525,14 @@ export function TableView({
 
   // Synchronously preserve the just-completed 4-card trick on the exact render frame the 4th card lands
   // so the first 3 cards NEVER unmount/re-animate and ONLY the 4th player's card flies in cleanly!
+  // Once the sweep finishes (dismissedTrickKey matches), keep the table clean until the next card is played.
+  const lastCompletedKey = hand.lastCompletedTrick
+    ? `${hand.handNumber}-${hand.lastCompletedTrick.index}`
+    : null;
   const justCompletedTrick =
     hand.currentTrick.plays.length === 0 &&
     hand.lastCompletedTrick !== null &&
+    lastCompletedKey !== dismissedTrickKey &&
     latestEvents.some((e) => e.type === 'TRICK_WON')
       ? hand.lastCompletedTrick
       : null;
@@ -1312,8 +1322,13 @@ export function TableView({
             </div>
 
             {onInviteFriend && friends.length > 0 && (() => {
-              const onlineFriends = friends.filter((f) =>
-                Boolean((friendPresence[f.playerId] ?? friendPresence[f.pairSecret])?.online)
+              const seatedIds = new Set(
+                lobby.seats.filter((s) => !s.isBot && s.connected && s.playerId).map((s) => s.playerId as string)
+              );
+              const onlineFriends = friends.filter(
+                (f) =>
+                  !seatedIds.has(f.playerId) &&
+                  Boolean((friendPresence[f.playerId] ?? friendPresence[f.pairSecret])?.online)
               );
               return (
                 <div class="col" style={{ width: '100%', gap: '0.45rem', marginTop: '0.25rem' }}>

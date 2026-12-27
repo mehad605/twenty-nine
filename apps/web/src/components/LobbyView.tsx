@@ -71,6 +71,7 @@ export function LobbyView({
   const [editingTitle, setEditingTitle] = useState<boolean>(false);
   const [rulesExpanded, setRulesExpanded] = useState<boolean>(isHost);
   const [friendSearch, setFriendSearch] = useState<string>('');
+  const [showFriendSearch, setShowFriendSearch] = useState<boolean>(false);
 
   useEffect(() => {
     setRulesExpanded(isHost);
@@ -138,6 +139,11 @@ export function LobbyView({
 
   const rules = lobby.rules;
   const isOnlineRoom = lobby.roomCode !== 'BOT-TABLE' && lobby.roomCode !== 'OFFLINE-LAN';
+  const humanCount = lobby.seats.filter((s) => !s.isBot && s.connected).length;
+  const isRoomFull = humanCount >= 4;
+  const seatedPlayerIds = new Set(
+    lobby.seats.filter((s) => !s.isBot && s.connected && s.playerId).map((s) => s.playerId as string)
+  );
   const teamASeats = [lobby.seats[0], lobby.seats[2]];
   const teamBSeats = [lobby.seats[1], lobby.seats[3]];
 
@@ -255,47 +261,35 @@ export function LobbyView({
 
   return (
     <div class="home-shell lobby-shell">
-      {/* Top Bar: Back/Leave | Center Room Code Pill (or Editable Table Name) | Lock Room */}
-      <header class="lobby-topbar">
-        <button type="button" class="btn btn-sm" onClick={onLeave}>
-          <IconLogOut size={14} /> {t.leaveTable}
-        </button>
-
-        <div class="lobby-code-pill">
-          {editingTitle && isHost ? (
-            <div class="row" style={{ gap: '0.35rem', flexWrap: 'nowrap' }}>
-              <input
-                class="input"
-                maxLength={14}
-                value={tableTitle}
-                onInput={(e) => setTableTitle((e.target as HTMLInputElement).value.slice(0, 14))}
-                style={{ padding: '0.28rem 0.55rem', fontSize: '0.9rem', fontWeight: 700, width: '140px' }}
-              />
-              <button
-                type="button"
-                class="btn btn-primary btn-sm"
-                onClick={() => {
-                  if (!tableTitle.trim()) setTableTitle(lobby.roomCode);
-                  setEditingTitle(false);
-                }}
-              >
-                Save
-              </button>
-            </div>
-          ) : (
-            <>
-              <span class="lobby-mode-chip">{isOnlineRoom ? 'ONLINE' : 'SOLO'}</span>
-              <strong class="lobby-room-title tabular">{tableTitle}</strong>
-              {isOnlineRoom ? (
+      {/* Solo / Offline Table Header (Online rooms integrate Leave & Lock cleanly inside the Room Card) */}
+      {!isOnlineRoom && (
+        <header class="panel lobby-solo-header">
+          <div class="row" style={{ gap: '0.5rem', alignItems: 'center', minWidth: 0 }}>
+            {editingTitle && isHost ? (
+              <div class="row" style={{ gap: '0.35rem', flexWrap: 'nowrap' }}>
+                <input
+                  class="input"
+                  maxLength={14}
+                  value={tableTitle}
+                  onInput={(e) => setTableTitle((e.target as HTMLInputElement).value.slice(0, 14))}
+                  style={{ padding: '0.28rem 0.55rem', fontSize: '0.9rem', fontWeight: 700, width: '140px' }}
+                />
                 <button
                   type="button"
-                  class="btn btn-sm lobby-copy-chip"
-                  onClick={() => copyText(lobby.roomCode, 'Copied code!')}
+                  class="btn btn-primary btn-sm"
+                  onClick={() => {
+                    if (!tableTitle.trim()) setTableTitle(lobby.roomCode);
+                    setEditingTitle(false);
+                  }}
                 >
-                  <IconCopy size={13} /> Copy
+                  Save
                 </button>
-              ) : (
-                isHost && (
+              </div>
+            ) : (
+              <>
+                <span class="lobby-mode-chip">SOLO</span>
+                <strong class="lobby-room-title tabular">{tableTitle}</strong>
+                {isHost && (
                   <button
                     type="button"
                     class="btn btn-sm lobby-copy-chip"
@@ -303,26 +297,15 @@ export function LobbyView({
                   >
                     Edit
                   </button>
-                )
-              )}
-            </>
-          )}
-        </div>
-
-        <div class="row" style={{ gap: '0.45rem' }}>
-          {isOnlineRoom && (
-            <button type="button" class="btn btn-sm" onClick={() => copyText(shareLink, 'Copied link!')}>
-              {t.copyLink}
-            </button>
-          )}
-          {isOnlineRoom && isHost && (
-            <button type="button" class="btn btn-sm" onClick={onToggleLock}>
-              {lobby.locked ? <IconLock size={13} /> : <IconUnlock size={13} />}
-              {lobby.locked ? 'Locked' : 'Open'}
-            </button>
-          )}
-        </div>
-      </header>
+                )}
+              </>
+            )}
+          </div>
+          <button type="button" class="btn btn-sm lobby-leave-btn" onClick={onLeave}>
+            <IconLogOut size={14} /> {t.leaveTable}
+          </button>
+        </header>
+      )}
 
       {voiceState?.error && <div class="notice-bar" style={{ justifyContent: 'center' }}>{voiceState.error}</div>}
       {copiedMsg && <div class="notice-bar" style={{ justifyContent: 'center' }}>{copiedMsg}</div>}
@@ -461,62 +444,101 @@ export function LobbyView({
         </section>
       </div>
 
-      {/* Full-Width Online Invite & Big QR Card (sits cleanly below — hidden in Solo Bots so symmetry never breaks!) */}
+      {/* Unified Online Room Card: Left Open/Full | Center Room Code | Right Leave -> Centered QR + Copy -> Online Friends */}
       {isOnlineRoom && (
         <section class="panel lobby-invite-banner">
+          <div class="lobby-card-topbar">
+            <div class="lobby-card-top-left">
+              {isHost &&
+                (isRoomFull ? (
+                  <span class="lobby-lock-chip is-locked" title="Table is full (4/4) — auto-locked">
+                    <IconLock size={13} /> Full
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    class={`btn btn-sm lobby-lock-btn ${lobby.locked ? 'is-locked' : ''}`}
+                    onClick={onToggleLock}
+                    title={lobby.locked ? 'Unlock room so others can join' : 'Lock room to prevent new joins'}
+                  >
+                    {lobby.locked ? <IconLock size={13} /> : <IconUnlock size={13} />}
+                    <span>{lobby.locked ? 'Locked' : 'Open'}</span>
+                  </button>
+                ))}
+            </div>
+            <strong class="lobby-card-code tabular">{lobby.roomCode}</strong>
+            <div class="lobby-card-top-right">
+              <button type="button" class="btn btn-sm lobby-leave-btn" onClick={onLeave}>
+                <IconLogOut size={14} /> <span>{t.leaveTable}</span>
+              </button>
+            </div>
+          </div>
+
           <div class="lobby-invite-qr-col">
             {qrUrl && (
               <div class="qr-box lobby-big-qr">
                 <img src={qrUrl} alt="Room QR Code" width={132} height={132} />
               </div>
             )}
-            <div class="col" style={{ gap: '0.5rem', flex: 1, minWidth: 0 }}>
-              <span class="field-label">Room Invite QR &amp; Code</span>
-              <strong class="room-code-text tabular" style={{ fontSize: '1.35rem', letterSpacing: '0.08em' }}>
-                {lobby.roomCode}
-              </strong>
-              <div class="lobby-qr-actions">
-                <button type="button" class="btn btn-sm" onClick={() => copyText(lobby.roomCode, 'Copied code!')}>
-                  <IconCopy size={13} /> {t.copyCode}
-                </button>
-                <button type="button" class="btn btn-sm" onClick={() => copyText(shareLink, 'Copied link!')}>
-                  {t.copyLink}
-                </button>
-              </div>
+            <div class="lobby-qr-actions">
+              <button type="button" class="btn btn-sm" onClick={() => copyText(lobby.roomCode, 'Copied code!')}>
+                <IconCopy size={13} /> {t.copyCode}
+              </button>
+              <button type="button" class="btn btn-sm" onClick={() => copyText(shareLink, 'Copied link!')}>
+                {t.copyLink}
+              </button>
             </div>
           </div>
 
           {onInviteFriend && (() => {
             const getStatus = (f: SavedFriend) => friendPresence[f.playerId] ?? friendPresence[f.pairSecret];
-            const sortedFriends = [...friends].sort((a, b) => {
-              const ao = getStatus(a)?.online ? 1 : 0;
-              const bo = getStatus(b)?.online ? 1 : 0;
-              return bo - ao;
-            });
-            const onlineCount = sortedFriends.filter((f) => getStatus(f)?.online).length;
+            // Only show online friends who are NOT already seated in this lobby, sorted alphabetically
+            const onlineInviteable = friends
+              .filter((f) => !seatedPlayerIds.has(f.playerId) && Boolean(getStatus(f)?.online))
+              .sort((a, b) => a.nickname.localeCompare(b.nickname, undefined, { sensitivity: 'base' }));
             const q = friendSearch.trim().toLowerCase();
             const visibleFriends = q
-              ? sortedFriends.filter(
+              ? onlineInviteable.filter(
                   (f) =>
                     f.nickname.toLowerCase().includes(q) ||
                     f.playerId.toLowerCase().includes(q)
                 )
-              : sortedFriends;
+              : onlineInviteable;
             return (
               <div class="lobby-invite-friends-col">
-                <div class="row-between" style={{ gap: '0.5rem' }}>
+                <div class="lobby-friends-bar">
                   <div class="row" style={{ gap: '0.45rem', alignItems: 'center' }}>
-                    <IconUsers size={16} />
-                    <strong>Invite Friends</strong>
-                    <span class="sync-badge online">{onlineCount} Online</span>
+                    <div class="lobby-friends-label">
+                      <IconUsers size={15} />
+                      <span>Friends</span>
+                    </div>
+                    <button
+                      type="button"
+                      class={`friends-search-toggle ${showFriendSearch ? 'is-active' : ''}`}
+                      aria-label="Search online friends"
+                      aria-expanded={showFriendSearch}
+                      title="Search online friends"
+                      onClick={() => {
+                        setShowFriendSearch((v) => {
+                          if (v) setFriendSearch('');
+                          return !v;
+                        });
+                      }}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8" />
+                        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                      </svg>
+                    </button>
                   </div>
                   {onOpenFriends && (
-                    <button type="button" class="btn btn-sm" onClick={onOpenFriends}>
-                      + Find Friends
+                    <button type="button" class="btn btn-sm btn-primary" onClick={onOpenFriends}>
+                      + Add
                     </button>
                   )}
                 </div>
-                {sortedFriends.length > 4 && (
+
+                {showFriendSearch && (
                   <div class="friends-search-bar">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <circle cx="11" cy="11" r="8" />
@@ -525,8 +547,9 @@ export function LobbyView({
                     <input
                       type="search"
                       class="friends-search-input"
-                      aria-label="Search friends to invite"
-                      placeholder={`Search ${sortedFriends.length} friends...`}
+                      aria-label="Search online friends"
+                      placeholder="Search online friends..."
+                      autoFocus
                       value={friendSearch}
                       onInput={(e) => setFriendSearch((e.target as HTMLInputElement).value)}
                     />
@@ -542,24 +565,25 @@ export function LobbyView({
                     )}
                   </div>
                 )}
-                {sortedFriends.length === 0 ? (
-                  <span class="muted" style={{ fontSize: '0.82rem' }}>
-                    Add friends by QR or code to invite them in one tap.
+
+                {onlineInviteable.length === 0 ? (
+                  <span class="muted lobby-friends-empty">
+                    No online friends available.
                   </span>
                 ) : visibleFriends.length === 0 ? (
-                  <span class="muted" style={{ fontSize: '0.82rem' }}>
+                  <span class="muted lobby-friends-empty">
                     No friends match &ldquo;{friendSearch.trim()}&rdquo;.
                   </span>
                 ) : (
                   <div class="lobby-invite-list">
                     {visibleFriends.map((f) => {
                       const info = getStatus(f);
-                      const isOnline = Boolean(info?.online);
+                      const isBusy = info?.status === 'in_game' || info?.status === 'in_lobby';
                       const isInvited = Boolean(invitedIds[f.playerId]);
-                      const dotCls = !isOnline ? 'offline' : info?.status === 'in_game' || info?.status === 'in_lobby' ? 'busy' : 'online';
-                      const subText = !isOnline ? 'Offline' : info?.status === 'in_game' ? 'In Game' : info?.status === 'in_lobby' ? 'In Lobby' : 'Online';
+                      const dotCls = isBusy ? 'busy' : 'online';
+                      const busyLabel = info?.status === 'in_game' ? 'In Game' : info?.status === 'in_lobby' ? 'In Lobby' : null;
                       return (
-                        <div key={f.playerId} class={`lobby-invite-row ${isOnline ? 'online' : ''}`}>
+                        <div key={f.playerId} class="lobby-invite-row online">
                           <div class="row" style={{ gap: '0.55rem', minWidth: 0 }}>
                             <div class="friend-avatar-wrap">
                               <PortraitAvatar avatarKey={f.avatar} seedIndex={1} size={34} />
@@ -567,13 +591,13 @@ export function LobbyView({
                             </div>
                             <div class="col" style={{ gap: '0.05rem', minWidth: 0 }}>
                               <strong class="friend-name" style={{ fontSize: '0.88rem' }}>{f.nickname}</strong>
-                              <span class={`friend-sub ${isOnline ? 'online-text' : ''}`}>{subText}</span>
+                              {busyLabel && <span class="friend-sub">{busyLabel}</span>}
                             </div>
                           </div>
                           <button
                             type="button"
-                            class={`btn btn-sm ${isOnline && !isInvited ? 'btn-primary' : ''}`}
-                            disabled={!isOnline || isInvited}
+                            class={`btn btn-sm ${!isInvited ? 'btn-primary' : ''}`}
+                            disabled={isInvited}
                             onClick={() => {
                               onInviteFriend(f);
                               setInvitedIds((prev) => ({ ...prev, [f.playerId]: true }));

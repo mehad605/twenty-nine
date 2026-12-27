@@ -392,13 +392,36 @@ export class CloudSyncManager {
       addedAt: Date.now()
     };
 
-    // Check existing directed links in both directions
-    const [{ data: outLink }, { data: inLink }] = await Promise.all([
+    // Check existing directed links AND active pending friend requests in both directions
+    const [{ data: outLink }, { data: inLink }, { data: incomingPendingReq }] = await Promise.all([
       this.client.from('friendships').select('friend_id').eq('user_id', uid).eq('friend_id', target.id).maybeSingle(),
-      this.client.from('friendships').select('user_id').eq('user_id', target.id).eq('friend_id', uid).maybeSingle()
+      this.client.from('friendships').select('user_id').eq('user_id', target.id).eq('friend_id', uid).maybeSingle(),
+      this.client
+        .from('room_invites')
+        .select('id')
+        .eq('from_user_id', target.id)
+        .eq('to_user_id', uid)
+        .eq('room_code', FRIEND_REQUEST_ROOM_CODE)
+        .eq('status', 'pending')
+        .limit(1)
     ]);
 
-    if (outLink && inLink) {
+    // Check if there's already an outgoing pending request from us -> target
+    const { data: existingOutReq } = await this.client
+      .from('room_invites')
+      .select('id')
+      .eq('from_user_id', uid)
+      .eq('to_user_id', target.id)
+      .eq('room_code', FRIEND_REQUEST_ROOM_CODE)
+      .eq('status', 'pending')
+      .limit(1);
+
+    if (existingOutReq && existingOutReq.length > 0) {
+      return { ok: false, error: `Friend request already sent to ${target.nickname}. Waiting for them to accept.` };
+    }
+
+    const hasIncomingPending = Boolean(incomingPendingReq && incomingPendingReq.length > 0);
+    if (outLink && inLink && !hasIncomingPending) {
       return { ok: false, error: `You are already friends with ${target.nickname}!` };
     }
 
@@ -408,8 +431,8 @@ export class CloudSyncManager {
       .upsert({ user_id: uid, friend_id: target.id }, { onConflict: 'user_id,friend_id' });
     if (insertErr) return { ok: false, error: insertErr.message };
 
-    // If they already requested us, auto-accept so both immediately become mutual friends!
-    if (inLink) {
+    // Auto-accept ONLY if they currently have an active pending friend request to us
+    if (hasIncomingPending) {
       await this.client
         .from('room_invites')
         .update({ status: 'accepted' })
@@ -421,26 +444,15 @@ export class CloudSyncManager {
       return { ok: true, friend, status: 'accepted' };
     }
 
-    // Otherwise send a pending friend request notification (deduplicated if already pending)
-    const { data: existingReq } = await this.client
-      .from('room_invites')
-      .select('id')
-      .eq('from_user_id', uid)
-      .eq('to_user_id', target.id)
-      .eq('room_code', FRIEND_REQUEST_ROOM_CODE)
-      .eq('status', 'pending')
-      .limit(1);
-
-    if (!existingReq || existingReq.length === 0) {
-      const { error: reqErr } = await this.client.from('room_invites').insert({
-        from_user_id: uid,
-        to_user_id: target.id,
-        room_code: FRIEND_REQUEST_ROOM_CODE,
-        room_name: 'Friend Request',
-        status: 'pending'
-      });
-      if (reqErr) return { ok: false, error: reqErr.message };
-    }
+    // Always send a pending friend request notification so the recipient must explicitly accept
+    const { error: reqErr } = await this.client.from('room_invites').insert({
+      from_user_id: uid,
+      to_user_id: target.id,
+      room_code: FRIEND_REQUEST_ROOM_CODE,
+      room_name: 'Friend Request',
+      status: 'pending'
+    });
+    if (reqErr) return { ok: false, error: reqErr.message };
 
     await this.refreshFriends();
     return { ok: true, friend, status: 'pending' };
@@ -468,6 +480,13 @@ export class CloudSyncManager {
         .from('friendships')
         .upsert({ user_id: uid, friend_id: fromUserId }, { onConflict: 'user_id,friend_id' });
       if (linkErr) return { ok: false, error: linkErr.message };
+    } else {
+      // Remove any stale directed link on our side so a rejected request never shows as a mutual friend
+      await this.client
+        .from('friendships')
+        .delete()
+        .eq('user_id', uid)
+        .eq('friend_id', fromUserId);
     }
 
     await Promise.all([this.refreshFriends(), this.refreshFriendRequests()]);
@@ -478,21 +497,16 @@ export class CloudSyncManager {
     if (!this.client || !this.currentUser) return;
     const uid = this.currentUser.id;
 
-    const [{ data: pendingRows }, { data: myOutLinks }] = await Promise.all([
-      this.client
-        .from('room_invites')
-        .select('id, from_user_id, created_at')
-        .eq('to_user_id', uid)
-        .eq('room_code', FRIEND_REQUEST_ROOM_CODE)
-        .eq('status', 'pending')
-        .order('created_at', { ascending: false }),
-      this.client.from('friendships').select('friend_id').eq('user_id', uid)
-    ]);
+    const { data: pendingRows } = await this.client
+      .from('room_invites')
+      .select('id, from_user_id, created_at')
+      .eq('to_user_id', uid)
+      .eq('room_code', FRIEND_REQUEST_ROOM_CODE)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: false });
 
-    const alreadyLinked = new Set((myOutLinks ?? []).map((r) => String(r.friend_id)));
     const dedupBySender = new Map<string, { id: string; from_user_id: string; created_at: string }>();
     for (const row of (pendingRows ?? []) as Array<{ id: string; from_user_id: string; created_at: string }>) {
-      if (alreadyLinked.has(row.from_user_id)) continue;
       if (!dedupBySender.has(row.from_user_id)) {
         dedupBySender.set(row.from_user_id, row);
       }
@@ -542,10 +556,22 @@ export class CloudSyncManager {
   async refreshFriends(): Promise<void> {
     if (!this.client || !this.currentUser) return;
     const uid = this.currentUser.id;
-    // Mutual friendships require BOTH directed rows: (uid -> friend) AND (friend -> uid)
-    const [{ data: outLinks }, { data: inLinks }] = await Promise.all([
+    // Mutual friendships require BOTH directed rows AND no unresolved pending friend request between the pair
+    const [{ data: outLinks }, { data: inLinks }, { data: pendingOut }, { data: pendingIn }] = await Promise.all([
       this.client.from('friendships').select('friend_id, created_at').eq('user_id', uid),
-      this.client.from('friendships').select('user_id').eq('friend_id', uid)
+      this.client.from('friendships').select('user_id').eq('friend_id', uid),
+      this.client
+        .from('room_invites')
+        .select('to_user_id')
+        .eq('from_user_id', uid)
+        .eq('room_code', FRIEND_REQUEST_ROOM_CODE)
+        .eq('status', 'pending'),
+      this.client
+        .from('room_invites')
+        .select('from_user_id')
+        .eq('to_user_id', uid)
+        .eq('room_code', FRIEND_REQUEST_ROOM_CODE)
+        .eq('status', 'pending')
     ]);
 
     if (!outLinks || outLinks.length === 0 || !inLinks || inLinks.length === 0) {
@@ -553,8 +579,15 @@ export class CloudSyncManager {
       return;
     }
 
+    const pendingPeerIds = new Set<string>([
+      ...(pendingOut ?? []).map((r) => String(r.to_user_id)),
+      ...(pendingIn ?? []).map((r) => String(r.from_user_id))
+    ]);
+
     const incomingSet = new Set(inLinks.map((l) => String(l.user_id)));
-    const mutualLinks = outLinks.filter((l) => incomingSet.has(String(l.friend_id)));
+    const mutualLinks = outLinks.filter(
+      (l) => incomingSet.has(String(l.friend_id)) && !pendingPeerIds.has(String(l.friend_id))
+    );
     if (mutualLinks.length === 0) {
       this.callbacks.onFriendsSynced([]);
       return;
@@ -806,6 +839,7 @@ export class CloudSyncManager {
           };
           if (row?.room_code === FRIEND_REQUEST_ROOM_CODE) {
             void this.refreshFriendRequests();
+            void this.refreshFriends();
             return;
           }
           if (payload.eventType === 'INSERT' && row?.status === 'pending' && row.id && row.from_user_id && row.room_code) {
@@ -817,6 +851,16 @@ export class CloudSyncManager {
               status: row.status,
               created_at: row.created_at ?? new Date().toISOString()
             });
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'room_invites', filter: `from_user_id=eq.${uid}` },
+        (payload) => {
+          const row = payload.new as { room_code?: string };
+          if (row?.room_code === FRIEND_REQUEST_ROOM_CODE) {
+            void this.refreshFriends();
           }
         }
       )

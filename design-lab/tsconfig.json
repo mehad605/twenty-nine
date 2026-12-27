@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
+    "baseUrl": ".",
+    "paths": {
+      "@twenty9/engine": ["../packages/engine/src/index.ts"],
+      "@twenty9/themes": ["../packages/themes/src/index.ts"],
+      "@lab/shared/*": ["./shared/*"]
+    }
+  },
+  "include": ["shared", "gallery.tsx", "variants/*/*.tsx"]
+}
