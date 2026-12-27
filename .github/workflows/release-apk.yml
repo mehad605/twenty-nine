@@ -189,17 +189,33 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.validate.outputs.tag }}
+          VERSION_NAME: ${{ needs.validate.outputs.version_name }}
           APK_SIZE_MB: ${{ env.APK_SIZE_MB }}
         run: |
           APK_FILE="release-artifacts/twenty-nine-${TAG}.apk"
           TITLE="Twenty-Nine (29) ${TAG} — Web PWA & Android APK"
-          cat > release-artifacts/RELEASE_BODY.md <<EOF
-          ## Play Now
-          - **Web & Installable PWA:** https://mehad605.github.io/twenty-nine/
-          - **Android APK:** Download \`twenty-nine-${TAG}.apk\` below (${APK_SIZE_MB} MB)
-
-          See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/main/CHANGELOG.md) for the full list of changes in \`${TAG}\`.
-          EOF
+          node -e '
+            const fs = require("fs");
+            const ver = process.env.VERSION_NAME;
+            const tag = process.env.TAG;
+            const mb = process.env.APK_SIZE_MB;
+            const repo = process.env.GITHUB_REPOSITORY;
+            const cl = fs.existsSync("CHANGELOG.md") ? fs.readFileSync("CHANGELOG.md", "utf8") : "";
+            const sections = cl.split(/^## \[/m).slice(1);
+            const match = sections.find((s) => s.startsWith(ver + "]"));
+            let notes = match ? match.slice(match.indexOf("\n") + 1).trim() : "";
+            notes = notes
+              .replace(/^### Added$/gm, "### What\x27s New")
+              .replace(/^### Improved & Fixed$/gm, "### Fixes & Reliability");
+            const body = [
+              "## Play Now",
+              "- **Web PWA:** https://mehad605.github.io/twenty-nine/",
+              `- **Android APK:** Download \`twenty-nine-${tag}.apk\` below (${mb} MB, also available via Obtainium).`,
+              "",
+              notes || `See [CHANGELOG.md](https://github.com/${repo}/blob/main/CHANGELOG.md) for the full list of changes in \`${tag}\`.`
+            ].join("\n") + "\n";
+            fs.writeFileSync("release-artifacts/RELEASE_BODY.md", body);
+          '
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               "$APK_FILE" \

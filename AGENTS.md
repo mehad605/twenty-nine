@@ -21,8 +21,9 @@ Keep this repository consistent, fast, offline-first, and zero-cost to operate. 
 - **Optimize for 2G:** Keep payloads compact, voice constrained to mono 16kHz / 12 kbps Opus, and avoid heavy raster assets or blocking network calls.
 - **Voice must never break gameplay:** Catch all `getUserMedia`, WebAudio, and `<audio>` errors inside `VoiceManager`.
 - **Keep Portrait & Landscape isolated:** Put portrait-only rules in `@media (orientation: portrait)` and landscape-only rules in `@media (orientation: landscape) and (max-height: 540px)` so editing one never breaks the other.
-- **Keep README media fresh & high quality:** Whenever visual UI changes, update `docs/media/home.png`, `docs/media/bidding.png`, `docs/media/gameplay.png`, record a smooth natural-speed `docs/media/gameplay.mp4` (landscape preferred), and generate a high-quality `docs/media/gameplay.gif` from it. Keep both files and use whichever renders best in `README.md`.
+- **README media:** Update `docs/media/*` screenshots/videos only on major visual overhauls or when explicitly requested (not on every patch tweak).
 - **UI craft consistency:** Use sleek `1px solid` borders (never dashed/dotted borders), proportional card corner indices (never overlapping `.fc-body`), clear distinct icons, and concise labels (avoid confusing "Offline" jargon for local Wi-Fi play).
+- **Multiplayer & social invariants:** Friend QR/code scans must always require explicit acceptance (never auto-accept stale one-way rows); seated room players must never be inviteable to their own room; host leave/drop must hand over to the next connected human (never a bot) in both lobby and mid-game; and every async join/connect overlay must have a Cancel button, Back-button dismissal, and a timeout so users can never softlock.
 - **Android specifics:** Keep immersive fullscreen (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`), hardware back-button routing (`window.__twenty9HandleBack`), dark `#090a0e` launch splash in `MainActivity.java` / `styles.xml`, and `-bin.zip` (not `-all.zip`) in `gradle-wrapper.properties` for faster CI/local Gradle downloads.
 
 ## 4. Pull Requests & Contributions
@@ -41,8 +42,6 @@ npm run build
 - When touching `packages/engine`: also run `npm run soak` (5,200+ bot matches).
 - When touching Android/UI: run `cd apps/web && npx cap sync android`, test on a real device (portrait & landscape), and clear WebView cache (`adb shell pm clear io.github.mehad605.twenty9`) when verifying PWA updates.
 
-## 6. Release & Changelog Convention
-1. Update `CHANGELOG.md` under `## [X.Y.Z] - YYYY-MM-DD` with `### Added` / `### Improved & Fixed` bullets.
-2. Push to `main` (auto-deploys Web PWA via `.github/workflows/deploy-pages.yml`).
-3. Push an annotated semver tag (`git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`) to trigger `.github/workflows/release-apk.yml`.
-4. Release format: Title `Twenty-Nine (29) vX.Y.Z — Web PWA & Android APK`, Asset `twenty-nine-vX.Y.Z.apk`, Body sections `## Play Now`, `### What's New`, and `### Fixes & Reliability`.
+## 6. Release & Local Android Skills
+- **Immutable SemVer tags:** Never overwrite or re-tag an already-published version (`vX.Y.Z`) — always bump the patch number so Obtainium `versionCode` and `SHA256SUMS.txt` remain valid. Keep `package.json`, `apps/web/package.json`, `CHANGELOG.md`, and the Git tag in sync.
+- **On-demand playbooks:** Follow `.agents/skills/release/SKILL.md` for releases and `.agents/skills/android-test/SKILL.md` for local USB device installs.
