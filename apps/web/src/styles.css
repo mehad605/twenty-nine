@@ -2049,8 +2049,15 @@ button, input, select, textarea {
   }
   #T { left: 10px; top: 8px; }
   #s2 { left: 50%; top: 8px; transform: translateX(-50%); }
-  #s1 { right: 6px; top: 52%; transform: translateY(-50%); }
-  #s3 { left: 6px; top: 52%; transform: translateY(-50%); }
+  #s1,
+  #s3 {
+    top: 52%;
+    transform: translateY(-50%);
+    min-height: 118px;
+    justify-content: center;
+  }
+  #s1 { right: 6px; }
+  #s3 { left: 6px; }
   /* Portrait: stack Mic/Speaker vertically (top/bottom) around left & right avatars so they never touch the center table */
   #s1 .av-wrap,
   #s3 .av-wrap {
@@ -2166,6 +2173,8 @@ button, input, select, textarea {
   #s3 {
     top: calc(50% + 18px);
     transform: translateY(-50%);
+    min-height: 76px;
+    justify-content: center;
     background: rgba(0, 0, 0, 0.42);
     border: 1px solid rgba(240, 192, 56, 0.2);
     padding: 5px 8px;
@@ -3810,14 +3819,17 @@ button, input, select, textarea {
   #s1,
   #s3 {
     top: calc(50% + 26px);
+    transform: translateY(-50%);
+    min-height: 102px;
+    justify-content: center;
     background: var(--t-table-chip-bg);
     border: 1.5px solid var(--t-table-chip-border);
     border-radius: 18px;
     padding: 10px 14px;
     backdrop-filter: blur(8px);
   }
-  #s3 { left: max(24px, calc(50% - 455px)); }
-  #s1 { right: max(24px, calc(50% - 455px)); }
+  #s3 { left: max(24px, calc(50% - 525px)); }
+  #s1 { right: max(24px, calc(50% - 525px)); }
   #s2 {
     top: 4px;
     background: var(--t-table-chip-bg);
@@ -3989,7 +4001,7 @@ button, input, select, textarea {
   display: grid;
   grid-template-columns: 1.15fr 0.95fr;
   gap: 18px;
-  align-items: stretch;
+  align-items: start;
 }
 .lobby-teams-col {
   display: grid;
@@ -4115,7 +4127,11 @@ button, input, select, textarea {
 .lobby-rules-panel {
   gap: 0.75rem;
   padding: 16px 18px;
-  height: 100%;
+  height: auto;
+}
+.lobby-rules-panel.is-collapsed {
+  gap: 0;
+  padding: 14px 18px;
 }
 .lobby-rules-head {
   font-family: var(--t-font-display);
@@ -4727,6 +4743,24 @@ button, input, select, textarea {
 :root[data-platform="android"] .k-seat {
   contain: layout style;
 }
+/* Android: prevent fanned hand cards (--y downward arc) from overlapping .self-center-bar */
+:root[data-platform="android"] #H {
+  padding-bottom: 18px;
+}
+:root[data-platform="android"] .bottom-dock {
+  gap: 10px;
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  :root[data-platform="android"] #H {
+    height: auto;
+    min-height: calc(var(--cw) * 1.48);
+    padding-top: 10px;
+    padding-bottom: 16px;
+  }
+  :root[data-platform="android"] .bottom-dock {
+    gap: 6px;
+  }
+}
 
 /* Full-Width Online Room & Friends Card (3-Col Header + Centered QR/Copy + Online Friends) */
 .lobby-solo-header {
@@ -4738,10 +4772,10 @@ button, input, select, textarea {
 }
 .lobby-invite-banner {
   display: grid;
-  grid-template-columns: 1fr 1.15fr;
-  gap: 14px 20px;
-  align-items: start;
-  padding: 16px 20px;
+  grid-template-columns: auto 1fr;
+  gap: 12px 24px;
+  align-items: stretch;
+  padding: 14px 20px;
 }
 .lobby-card-topbar {
   grid-column: 1 / -1;

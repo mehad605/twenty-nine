@@ -398,4 +398,24 @@ describe('Web & Android Critical Regression Guards', () => {
     expect(cloudSrc).toContain("const isStaleHostRoom = data.mode === 'online' && data.role === 'host'");
     expect(sessionSrc).toContain('this.listener.onJoinRejected?.(msg.detail)');
   });
+
+  it('keeps web lobby compact when rules are collapsed, aligns side seats symmetrically, and prevents Android hand overlap', () => {
+    const cssSrc = read('apps/web/src/styles.css');
+
+    // Web lobby: collapsed House Rules never stretches into an empty box; QR/Friends banner is balanced
+    expect(cssSrc).toContain('.lobby-two-col {\n  display: grid;\n  grid-template-columns: 1.15fr 0.95fr;\n  gap: 18px;\n  align-items: start;\n}');
+    expect(cssSrc).toContain('.lobby-rules-panel.is-collapsed {\n  gap: 0;\n  padding: 14px 18px;\n}');
+    expect(cssSrc).toContain('.lobby-invite-banner {\n  display: grid;\n  grid-template-columns: auto 1fr;');
+
+    // Side seats (#s1, #s3): vertically centered with consistent min-height on web & Android, and wider web table clearance
+    expect(cssSrc).toContain('#s3 { left: max(24px, calc(50% - 525px)); }');
+    expect(cssSrc).toContain('#s1 { right: max(24px, calc(50% - 525px)); }');
+    expect(cssSrc).toContain('min-height: 102px;');
+    expect(cssSrc).toContain('min-height: 118px;');
+    expect(cssSrc).toContain('min-height: 76px;');
+
+    // Android bottom hand (#H): bottom padding absorbs downward fan arc so cards never cover .self-center-bar
+    expect(cssSrc).toContain(':root[data-platform="android"] #H {\n  padding-bottom: 18px;\n}');
+    expect(cssSrc).toContain('padding-bottom: 16px;');
+  });
 });

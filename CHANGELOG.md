@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.4] - 2026-12-27
+
+### Improved & Fixed
+- **Web Lobby Layout Polish:** Collapsed **House Rules** panel now fits its header tightly instead of stretching into a large empty card, and the room QR / Friends banner uses balanced `auto 1fr` proportions (Android lobby untouched).
+- **Side Seat Vertical Alignment (Web & Android):** Centered `#s1` and `#s3` on the table's vertical axis with consistent `min-height` across desktop, portrait, and landscape so left and right opponent badges align even when one shows a `HOST` or `Bid` pill.
+- **Web Table Clearance:** Moved desktop side seat badges (`#s1` / `#s3`) outward for generous breathing room from the oval table border.
+- **Android Bottom Hand Clearance:** Added bottom padding and dock spacing under `:root[data-platform="android"]` so fanned hand cards no longer overlap the bottom self-bar (avatar, mic/speaker, and host/timer controls).
+
 ## [1.4.3] - 2026-12-27
 
 ### Added
