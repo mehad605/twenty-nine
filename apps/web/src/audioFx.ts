@@ -1,5 +1,5 @@
 /**
- * Authentic playing-card foley sound effects (Kenney Casino Audio, CC0 Public Domain).
+ * Authentic playing-card foley sound effects (CC0 Public Domain: Freesound CC0 riffle+bridge & deal flicks + Kenney Casino Audio).
  * Strictly real card/table foley SFX — ZERO music or melodies.
  * Preloaded into WebAudio AudioBuffers for instant zero-latency playback offline on Web & Android.
  */
@@ -119,11 +119,13 @@ export function playRiffleTick(stepIndex = 0, enabled = true): void {
   }
 }
 
-/** Authentic alternating cardstock slide sound when dealing cards out */
+/** Authentic alternating cardstock flicks when dealing cards out (subtle pitch/gain jitter for organic feel) */
 export function playCardDeal(stepIndex = 0, enabled = true): void {
   const key: SfxKey = stepIndex % 2 === 0 ? 'deal1' : 'deal2';
-  const rate = 0.96 + (stepIndex % 3) * 0.04;
-  playSample(key, 0.55, rate, enabled);
+  const jitter = ((stepIndex * 7) % 5 - 2) * 0.02; // -4%..+4%
+  const rate = 1.0 + jitter;
+  const vol = 0.56 + (stepIndex % 2 === 0 ? 0.03 : -0.03);
+  playSample(key, vol, rate, enabled);
 }
 
 /** Authentic crisp playing card placement snap onto the table */

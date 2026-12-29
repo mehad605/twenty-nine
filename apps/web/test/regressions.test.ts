@@ -438,5 +438,14 @@ describe('Web & Android Critical Regression Guards', () => {
     // Android bottom hand (#H): bottom padding absorbs downward fan arc so cards never cover .self-center-bar
     expect(cssSrc).toContain(':root[data-platform="android"] #H {\n  padding-bottom: 18px;\n}');
     expect(cssSrc).toContain('padding-bottom: 16px;');
+
+    // Settings modal exposes Sound Effects toggle synced with prefs.soundOn & soundUserSet, and ShuffleDeck plays synced 1.0x riffle+bridge SFX
+    const modalsSrc = read('apps/web/src/components/Modals.tsx');
+    const shuffleSrc = read('apps/web/src/components/ShuffleDeck.tsx');
+    expect(modalsSrc).toContain('Sound Effects');
+    expect(modalsSrc).toContain('onToggleSound');
+    expect(appSrc).toContain('soundOn={prefs.soundOn}');
+    expect(shuffleSrc).toContain('export const RIFFLE_SFX_OFFSET_MS = 360;');
+    expect(shuffleSrc).toContain('playRiffleShuffle(soundOn, reducedMotion ? 1.5 : 1.0);');
   });
 });

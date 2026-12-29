@@ -2122,8 +2122,19 @@ export function App() {
       {modal === 'settings' && (
         <SettingsModal
           lang={prefs.lang}
+          soundOn={prefs.soundOn}
           profile={profile}
           onToggleLang={() => setPrefs((p) => ({ ...p, lang: p.lang === 'en' ? 'bn' : 'en' }))}
+          onToggleSound={() =>
+            setPrefs((p) => {
+              const nextOn = !p.soundOn;
+              if (nextOn) {
+                preloadCardSfx();
+                playBidTap(true);
+              }
+              return { ...p, soundOn: nextOn, soundUserSet: true };
+            })
+          }
           onUpdateProfile={setProfile}
           onClose={() => setModal('none')}
         />

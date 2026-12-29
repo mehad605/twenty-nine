@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.7] - 2026-12-29
+
+### Added
+- **Sound Effects Toggle in Settings (Web & Android):** Added a **Sound Effects** switch inside the **Settings** modal, synced bidirectionally with the in-game sound toggle (with instant audio feedback when enabled).
+
+### Improved & Fixed
+- **Animation-Synced Riffle + Bridge Shuffle & Card Dealing SFX (CC0 Public Domain):** Replaced the old 3-second overhand shuffle clip with a council-selected, animation-synced 1.34s real **riffle + bridge + waterfall** recording (`card-shuffle.mp3`, 16.9 KB) aligned 1:1 at `1.0x` playback with `ShuffleDeck`'s 360–920ms interleave, 920–1180ms convex bridge, and 1180–1700ms waterfall cascade, plus two alternating warm-EQ'd crisp card-flick dealing samples (`card-deal-1.mp3` / `card-deal-2.mp3`, 2.8 KB each, 21ms onset) for tight, zero-lag card dealing waves.
+
 ## [1.4.6] - 2026-12-29
 
 ### Improved & Fixed

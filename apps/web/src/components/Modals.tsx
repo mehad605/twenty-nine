@@ -775,16 +775,20 @@ export function ProfileModal({
 
 interface SettingsModalProps {
   lang: Lang;
+  soundOn: boolean;
   profile: StoredProfile;
   onToggleLang: () => void;
+  onToggleSound: () => void;
   onUpdateProfile: (next: StoredProfile) => void;
   onClose: () => void;
 }
 
 export function SettingsModal({
   lang,
+  soundOn,
   profile,
   onToggleLang,
+  onToggleSound,
   onUpdateProfile,
   onClose
 }: SettingsModalProps) {
@@ -845,6 +849,20 @@ export function SettingsModal({
           <h3 class="modal-title">Settings</h3>
           <button type="button" class="btn btn-sm btn-ghost" onClick={onClose}>
             ✕
+          </button>
+        </div>
+
+        <div class="rule-item">
+          <span>{lang === 'bn' ? 'সাউন্ড এফেক্ট' : 'Sound Effects'}</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={soundOn}
+            aria-label={lang === 'bn' ? 'সাউন্ড এফেক্ট টগল করুন' : 'Toggle Sound Effects'}
+            class={`toggle-switch ${soundOn ? 'on' : ''}`}
+            onClick={onToggleSound}
+          >
+            <span class="toggle-knob" />
           </button>
         </div>
 

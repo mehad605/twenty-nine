@@ -19,14 +19,14 @@ export type RifflePhase = 'stack' | 'split' | 'riffle' | 'bridge' | 'waterfall' 
 /** Authentic 32-card Twenty-Nine (29) deck: 16 left packet + 16 right packet */
 export const RIFFLE_CARD_COUNT = 32;
 
-/** Total opening riffle shuffle duration in ms (synced with card-shuffle.mp3 at 1.38x) */
+/** Total opening riffle shuffle duration in ms (synced 1:1 with card-shuffle.mp3 riffle + bridge + waterfall) */
 export const RIFFLE_DURATION_MS = 1820;
 
 /** Reduced-motion fallback duration in ms */
 export const RIFFLE_REDUCED_DURATION_MS = 420;
 
-/** Timestamp (ms) when real playing-card riffle foley SFX fires */
-export const RIFFLE_SFX_OFFSET_MS = 310;
+/** Timestamp (ms) when real playing-card riffle+bridge foley SFX fires (aligns riffle 360-920ms, bridge 920-1180ms, waterfall 1180-1700ms) */
+export const RIFFLE_SFX_OFFSET_MS = 360;
 
 const LOGICAL_W = 360;
 const LOGICAL_H = 230;
@@ -653,7 +653,7 @@ export function ShuffleDeck({ soundOn, theme, cardStyle, onComplete }: ShuffleDe
     const sfxOffset = reducedMotion ? 60 : RIFFLE_SFX_OFFSET_MS;
 
     const sfxTimer = setTimeout(() => {
-      playRiffleShuffle(soundOn, reducedMotion ? 1.5 : 1.38);
+      playRiffleShuffle(soundOn, reducedMotion ? 1.5 : 1.0);
     }, sfxOffset);
 
     let completed = false;
