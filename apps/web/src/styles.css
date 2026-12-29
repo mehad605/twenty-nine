@@ -3951,9 +3951,14 @@ button, input, select, textarea {
   color: var(--t-accent-text) !important;
 }
 
-/* ==================== ARCADE POP 2-COLUMN LOBBY (TEAM A / TEAM B + HOUSE RULES) ==================== */
+/* ==================== UNIFIED VERTICAL LOBBY (TOP QR & FRIENDS -> TEAMS TABLE -> COLLAPSIBLE RULES -> CTA) ==================== */
 .lobby-shell {
+  display: flex;
+  flex-direction: column;
   gap: 1rem;
+}
+.lobby-shell > .notice-bar {
+  order: 0;
 }
 .lobby-topbar {
   display: flex;
@@ -3998,16 +4003,13 @@ button, input, select, textarea {
 }
 
 .lobby-two-col {
-  display: grid;
-  grid-template-columns: 1.15fr 0.95fr;
-  gap: 18px;
-  align-items: start;
+  display: contents;
 }
 .lobby-teams-col {
+  order: 2;
   display: grid;
-  grid-template-rows: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
-  height: 100%;
 }
 .lobby-team-card {
   display: flex;
@@ -4125,6 +4127,7 @@ button, input, select, textarea {
 }
 
 .lobby-rules-panel {
+  order: 3;
   gap: 0.75rem;
   padding: 16px 18px;
   height: auto;
@@ -4139,11 +4142,9 @@ button, input, select, textarea {
   font-weight: 700;
 }
 .lobby-rules-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
 }
 .lobby-rule-row {
   display: flex;
@@ -4719,6 +4720,10 @@ button, input, select, textarea {
   order: 3;
   padding: 12px 14px;
 }
+:root[data-platform="android"] .lobby-rules-list {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
 :root[data-platform="android"] .lobby-rules-panel.is-collapsed {
   gap: 0;
 }
@@ -4762,8 +4767,9 @@ button, input, select, textarea {
   }
 }
 
-/* Full-Width Online Room & Friends Card (3-Col Header + Centered QR/Copy + Online Friends) */
+/* Full-Width Online Room & Friends Card (Top of Lobby — 3-Col Header + QR/Copy + Online Friends) */
 .lobby-solo-header {
+  order: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -4771,6 +4777,7 @@ button, input, select, textarea {
   padding: 12px 16px;
 }
 .lobby-invite-banner {
+  order: 1;
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 12px 24px;
@@ -4965,6 +4972,7 @@ button, input, select, textarea {
 }
 
 .lobby-start-row {
+  order: 4;
   display: flex;
   justify-content: center;
   padding-top: 4px;
@@ -4990,7 +4998,8 @@ button, input, select, textarea {
 }
 
 @media (max-width: 860px) {
-  .lobby-two-col,
+  .lobby-teams-col,
+  .lobby-rules-list,
   .lobby-invite-banner {
     grid-template-columns: 1fr;
   }

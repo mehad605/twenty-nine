@@ -837,4 +837,106 @@ describe('Protocol, Themes & Multiplayer Session', () => {
     newHost.destroy();
     guest.destroy();
   });
+
+  it('clears readySeats on host and guests after auto-start and Deal Now so Ready works on every subsequent hand', () => {
+    const bus = new MockBus();
+    const hostT = new MockTransport('host-peer', bus);
+    const bobT = new MockTransport('bob-peer', bus);
+
+    let hostLobby: LobbySnapshot | null = null;
+    let bobLobby: LobbySnapshot | null = null;
+
+    const host = new HostTableController(
+      hostT,
+      { playerId: 'p_host', nickname: 'Alice', avatar: 'p1' },
+      {
+        onLobbyChange: (l) => (hostLobby = l),
+        onViewChange: () => {},
+        onEmote: () => {},
+        onNotice: () => {}
+      },
+      { turnTimerSeconds: 0, redealZeroPointInitialHand: false },
+      null,
+      60_000
+    );
+
+    const bob = new GuestTableController(
+      bobT,
+      { playerId: 'p_bob', nickname: 'Bob', avatar: 'p2' },
+      'tok_bob',
+      {
+        onLobbyChange: (l) => (bobLobby = l),
+        onViewChange: () => {},
+        onEmote: () => {},
+        onNotice: () => {}
+      }
+    );
+
+    bus.connect('host-peer', 'bob-peer');
+    host.startMatch();
+
+    const forceScoredHandOver = () => {
+      const snap = host.exportSnapshot();
+      const hand = snap.match!.hand!;
+      host.restoreSnapshot({
+        rules: snap.rules,
+        hostSeat: 0,
+        match: {
+          ...snap.match!,
+          hand: {
+            ...hand,
+            phase: 'HAND_OVER' as const,
+            outcome: {
+              type: 'SCORED' as const,
+              biddingTeam: 0 as const,
+              bidderPoints: 18,
+              defenderPoints: 10,
+              effectiveTarget: 17,
+              madeContract: true,
+              gamePointsDelta: 1,
+              isSingleHand: false
+            }
+          }
+        }
+      });
+    };
+
+    // Hand 1 ends -> Bob clicks Ready -> Host clicks Ready -> Hand 2 auto-starts AND readySeats resets to [] on BOTH clients
+    forceScoredHandOver();
+    expect(host.exportSnapshot().match?.hand?.handNumber).toBe(1);
+    bob.sendReadyNextHand();
+    expect(hostLobby!.readySeats).toEqual([1]);
+    expect(bobLobby!.readySeats).toEqual([1]);
+
+    host.markHostReady();
+    expect(host.exportSnapshot().match?.hand?.handNumber).toBe(2);
+    expect(host.exportSnapshot().match?.hand?.phase).toBe('BIDDING');
+    expect(hostLobby!.readySeats).toEqual([]);
+    expect(bobLobby!.readySeats).toEqual([]);
+
+    // Hand 2 ends -> both Ready buttons are clickable again and auto-start Hand 3!
+    forceScoredHandOver();
+    host.markHostReady();
+    expect(hostLobby!.readySeats).toEqual([0]);
+    expect(bobLobby!.readySeats).toEqual([0]);
+
+    bob.sendReadyNextHand();
+    expect(host.exportSnapshot().match?.hand?.handNumber).toBe(3);
+    expect(host.exportSnapshot().match?.hand?.phase).toBe('BIDDING');
+    expect(hostLobby!.readySeats).toEqual([]);
+    expect(bobLobby!.readySeats).toEqual([]);
+
+    // Hand 3 ends -> Bob clicks Ready, Host clicks Deal Now -> Hand 4 starts AND readySeats resets to [] on BOTH clients
+    forceScoredHandOver();
+    bob.sendReadyNextHand();
+    expect(bobLobby!.readySeats).toEqual([1]);
+
+    host.submitHostAction({ type: 'START_HAND' });
+    expect(host.exportSnapshot().match?.hand?.handNumber).toBe(4);
+    expect(hostLobby!.readySeats).toEqual([]);
+    expect(bobLobby!.readySeats).toEqual([]);
+
+    host.destroy();
+    bob.destroy();
+  });
 });

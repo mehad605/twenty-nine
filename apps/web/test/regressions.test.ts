@@ -399,13 +399,21 @@ describe('Web & Android Critical Regression Guards', () => {
     expect(sessionSrc).toContain('this.listener.onJoinRejected?.(msg.detail)');
   });
 
-  it('keeps web lobby compact when rules are collapsed, aligns side seats symmetrically, and prevents Android hand overlap', () => {
+  it('uses unified vertical lobby layout (QR -> Teams -> Rules), animates final trick before end overlay, aligns side seats, and prevents Android hand overlap', () => {
     const cssSrc = read('apps/web/src/styles.css');
+    const tableSrc = read('apps/web/src/components/TableView.tsx');
 
-    // Web lobby: collapsed House Rules never stretches into an empty box; QR/Friends banner is balanced
-    expect(cssSrc).toContain('.lobby-two-col {\n  display: grid;\n  grid-template-columns: 1.15fr 0.95fr;\n  gap: 18px;\n  align-items: start;\n}');
+    // Web lobby matches Android's clean vertical hierarchy: QR/Friends (order 1) -> Teams (order 2) -> Rules (order 3) -> Start CTA (order 4)
+    expect(cssSrc).toContain('.lobby-two-col {\n  display: contents;\n}');
+    expect(cssSrc).toContain('.lobby-invite-banner {\n  order: 1;');
+    expect(cssSrc).toContain('.lobby-teams-col {\n  order: 2;');
+    expect(cssSrc).toContain('.lobby-rules-panel {\n  order: 3;');
+    expect(cssSrc).toContain('.lobby-start-row {\n  order: 4;');
     expect(cssSrc).toContain('.lobby-rules-panel.is-collapsed {\n  gap: 0;\n  padding: 14px 18px;\n}');
-    expect(cssSrc).toContain('.lobby-invite-banner {\n  display: grid;\n  grid-template-columns: auto 1fr;');
+
+    // Final trick of a hand animates & sweeps to the winner before the HAND_OVER / MATCH_OVER scorecard overlay appears
+    expect(tableSrc).toContain("(hand.phase === 'HAND_OVER' || hand.phase === 'MATCH_OVER') &&\n        !isShowingResolved &&");
+    expect(tableSrc).toContain("const isEndingHand = hand.phase === 'HAND_OVER' || hand.phase === 'MATCH_OVER';");
 
     // Side seats (#s1, #s3): vertically centered with consistent min-height on web & Android, and wider web table clearance
     expect(cssSrc).toContain('#s3 { left: max(24px, calc(50% - 525px)); }');

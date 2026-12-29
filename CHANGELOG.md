@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.5] - 2026-12-29
+
+### Improved & Fixed
+- **Unified Web Lobby Flow (Matching Android):** Reordered the web lobby to match Android's clean vertical hierarchy — **Room QR / Copy / Online Friends** card at the top, **Team A & Team B** seats directly below (side-by-side on desktop), collapsible **House Rules** below the table (2-column grid when expanded, sleek bar when collapsed), and **Start Match** CTA at the bottom.
+- **Last Trick Sweep Animation Before End Screen (Web & Android):** Held back the Hand Over / Match Over scorecard overlay until the final trick's winner highlight, ribbon, and sweep-to-winner animation finish cleanly so players always see who took the last trick.
+- **Fixed Next-Hand Ready Button & Auto-Start Across Hands:** Cleared and broadcast `lobby.readySeats = []` whenever a new hand starts (via all-ready auto-start, host **Deal Now**, `startMatch`, or `rematch`) and on mid-hand-over disconnects, fixing the bug where Ready stayed stuck/disabled after the first hand.
+
 ## [1.4.4] - 2026-12-27
 
 ### Improved & Fixed

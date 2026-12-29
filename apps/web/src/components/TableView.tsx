@@ -403,6 +403,7 @@ export function TableView({
           if (hand?.lastCompletedTrick) {
             const completed = hand.lastCompletedTrick;
             const trickKey = `${hand.handNumber}-${completed.index}`;
+            const isEndingHand = hand.phase === 'HAND_OVER' || hand.phase === 'MATCH_OVER';
             clearTrickTimers();
             setResolvingTrick(completed);
             setSweeping(false);
@@ -411,7 +412,7 @@ export function TableView({
               setDismissedTrickKey(trickKey);
               setResolvingTrick(null);
               setSweeping(false);
-            }, 1620);
+            }, isEndingHand ? 1720 : 1620);
           }
           break;
         case 'HAND_ENDED':
@@ -1168,8 +1169,9 @@ export function TableView({
         </div>
       )}
 
-      {/* Regal Hand Over / Match Over Scorecard Overlay */}
+      {/* Regal Hand Over / Match Over Scorecard Overlay (waits for final trick sweep to winner first!) */}
       {(hand.phase === 'HAND_OVER' || hand.phase === 'MATCH_OVER') &&
+        !isShowingResolved &&
         hand.outcome &&
         hand.outcome.type === 'SCORED' && (() => {
           const out = hand.outcome;
@@ -1245,7 +1247,8 @@ export function TableView({
                     )
                   ) : (() => {
                     const connectedHumans = lobby.seats.filter((s) => !s.isBot && s.connected);
-                    const readyList = lobby.readySeats ?? [];
+                    const connectedSeatSet = new Set(connectedHumans.map((s) => s.seat));
+                    const readyList = (lobby.readySeats ?? []).filter((seat) => connectedSeatSet.has(seat));
                     const iAmReady = readyList.includes(view.seat);
                     const multiHuman = connectedHumans.length > 1;
                     return (

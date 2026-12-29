@@ -300,6 +300,8 @@ export class HostTableController {
       this.listener.onNotice(res.error);
       return;
     }
+    this.readySeats.clear();
+    this.clearHostIdleTimer();
     this.match = res.state;
     this.emitLobby();
     this.broadcastViews(res.events);
@@ -410,16 +412,18 @@ export class HostTableController {
   private markSeatReady(seat: Seat): void {
     if (!this.match || !this.match.hand || this.match.hand.phase !== 'HAND_OVER') return;
     this.readySeats.add(seat);
-    this.emitLobby();
 
     const connectedHumans = this.seats.filter((s) => !s.isBot && s.connected);
-    const allReady = connectedHumans.every((s) => this.readySeats.has(s.seat));
+    const allReady =
+      connectedHumans.length > 0 && connectedHumans.every((s) => this.readySeats.has(s.seat));
     if (allReady) {
       this.readySeats.clear();
       this.clearHostIdleTimer();
       this.processAction(this.getHostSeat(), { type: 'START_HAND' });
       return;
     }
+
+    this.emitLobby();
 
     // If all non-host connected humans are ready but host hasn't clicked Ready/Deal, start 30s handover timer
     const hostSeat = this.getHostSeat();
@@ -957,7 +961,20 @@ export class HostTableController {
     // Keep seat reserved during match so guest can ONLY rejoin their original seat/team, while bot plays immediately
     if (this.match !== null) {
       this.seats[seat] = { ...existing, connected: false };
+      this.readySeats.delete(seat);
       this.listener.onNotice(`${existing.nickname} disconnected — bot playing their seat until they rejoin.`);
+      if (this.match.hand?.phase === 'HAND_OVER') {
+        const remainingHumans = this.seats.filter((s) => !s.isBot && s.connected);
+        if (
+          remainingHumans.length > 0 &&
+          remainingHumans.every((s) => this.readySeats.has(s.seat))
+        ) {
+          this.readySeats.clear();
+          this.clearHostIdleTimer();
+          this.processAction(this.getHostSeat(), { type: 'START_HAND' });
+          return;
+        }
+      }
       this.emitLobby();
       this.scheduleTurnAndBots();
       return;
@@ -983,6 +1000,13 @@ export class HostTableController {
 
     this.match = res.state;
     this.clearTimers();
+
+    if (action.type === 'START_HAND') {
+      this.readySeats.clear();
+      this.clearHostIdleTimer();
+      this.emitLobby();
+    }
+
     this.broadcastViews(res.events);
 
     // Emit checkpoint on hand end for host-migration recovery
@@ -990,6 +1014,11 @@ export class HostTableController {
       this.match.hand?.phase === 'HAND_OVER' ||
       this.match.hand?.phase === 'MATCH_OVER'
     ) {
+      if (this.readySeats.size > 0) {
+        this.readySeats.clear();
+        this.clearHostIdleTimer();
+        this.emitLobby();
+      }
       this.broadcastCheckpoint();
     }
 
