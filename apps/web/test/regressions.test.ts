@@ -399,21 +399,34 @@ describe('Web & Android Critical Regression Guards', () => {
     expect(sessionSrc).toContain('this.listener.onJoinRejected?.(msg.detail)');
   });
 
-  it('uses unified vertical lobby layout (QR -> Teams -> Rules), animates final trick before end overlay, aligns side seats, and prevents Android hand overlap', () => {
+  it('uses unified vertical lobby layout (centered QR -> Friends below -> Teams -> Rules), unhurried trick pacing, three-dot friend menu, and prevents random kicks', () => {
     const cssSrc = read('apps/web/src/styles.css');
     const tableSrc = read('apps/web/src/components/TableView.tsx');
+    const appSrc = read('apps/web/src/App.tsx');
 
-    // Web lobby matches Android's clean vertical hierarchy: QR/Friends (order 1) -> Teams (order 2) -> Rules (order 3) -> Start CTA (order 4)
+    // Web lobby matches Android's clean vertical hierarchy: single-column centered QR + Friends below -> Teams -> Rules -> Start CTA
     expect(cssSrc).toContain('.lobby-two-col {\n  display: contents;\n}');
-    expect(cssSrc).toContain('.lobby-invite-banner {\n  order: 1;');
+    expect(cssSrc).toContain('.lobby-invite-banner {\n  order: 1;\n  display: grid;\n  grid-template-columns: 1fr;');
+    expect(cssSrc).toContain('.lobby-invite-friends-col {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  border-top: 1px solid var(--t-border);');
     expect(cssSrc).toContain('.lobby-teams-col {\n  order: 2;');
     expect(cssSrc).toContain('.lobby-rules-panel {\n  order: 3;');
     expect(cssSrc).toContain('.lobby-start-row {\n  order: 4;');
     expect(cssSrc).toContain('.lobby-rules-panel.is-collapsed {\n  gap: 0;\n  padding: 14px 18px;\n}');
 
-    // Final trick of a hand animates & sweeps to the winner before the HAND_OVER / MATCH_OVER scorecard overlay appears
+    // Unhurried trick resolution + sweep animation completes before HAND_OVER / MATCH_OVER scorecard appears
     expect(tableSrc).toContain("(hand.phase === 'HAND_OVER' || hand.phase === 'MATCH_OVER') &&\n        !isShowingResolved &&");
-    expect(tableSrc).toContain("const isEndingHand = hand.phase === 'HAND_OVER' || hand.phase === 'MATCH_OVER';");
+    expect(tableSrc).toContain('scheduleTrick(() => setSweeping(true), 1200);');
+    expect(tableSrc).toContain('isEndingHand ? 2320 : 2180');
+
+    // Friends list hides Unfriend behind a three-dot menu (never a direct ✕ remove button)
+    expect(appSrc).toContain('friend-menu-trigger');
+    expect(appSrc).toContain('friend-row-menu');
+    expect(appSrc).toContain('Unfriend');
+    expect(appSrc).not.toContain('friend-remove-btn');
+
+    // Seated players are protected from stray join rejections, remote cloud-sync yanks, and accidental single back-swipes
+    expect(appSrc).toContain('if (!lobbyRef.current) {\n        cleanupSession(true);\n      }');
+    expect(appSrc).toContain('Press back again to leave table');
 
     // Side seats (#s1, #s3): vertically centered with consistent min-height on web & Android, and wider web table clearance
     expect(cssSrc).toContain('#s3 { left: max(24px, calc(50% - 525px)); }');

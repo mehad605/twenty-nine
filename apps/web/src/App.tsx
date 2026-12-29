@@ -203,6 +203,7 @@ export function App() {
   const [homeFriendSearch, setHomeFriendSearch] = useState('');
   const [showHomeFriendSearch, setShowHomeFriendSearch] = useState(false);
   const [homeInvitedIds, setHomeInvitedIds] = useState<Record<string, boolean>>({});
+  const [openFriendMenuId, setOpenFriendMenuId] = useState<string | null>(null);
   const [incomingInvite, setIncomingInvite] = useState<{
     id?: string;
     fromPlayerId: string;
@@ -668,7 +669,7 @@ export function App() {
           makeListener(),
           loadSavedRules(),
           cp,
-          850,
+          1250,
           lastLobby ?? lobbyRef.current
         );
         hostCtrlRef.current = host;
@@ -700,7 +701,10 @@ export function App() {
       setSeatJoinRequest(req);
     },
     onJoinRejected: (detail) => {
-      cleanupSession(true);
+      // Only abort if still attempting initial join — never kick an already-seated player on a stray rejection!
+      if (!lobbyRef.current) {
+        cleanupSession(true);
+      }
       setNotice(detail);
     }
   });
@@ -734,8 +738,8 @@ export function App() {
     const p = ensureIdentity();
     const transport = new LocalBotsTransport();
     initVoice(null, null);
-    // Graceful 1050ms bot pace so every card toss, bid, and trick sweep is attractive & easy to follow
-    const host = new HostTableController(transport, p.identity, makeListener(), loadSavedRules(), null, 1050);
+    // Graceful 1250ms bot pace so every card toss, bid, and trick sweep is easy to follow
+    const host = new HostTableController(transport, p.identity, makeListener(), loadSavedRules(), null, 1250);
     hostCtrlRef.current = host;
     setIsHost(true);
     setNotice('');
@@ -770,7 +774,7 @@ export function App() {
         makeListener(),
         loadSavedRules(),
         restoredCheckpoint,
-        850,
+        1250,
         restoredLobby
       );
       hostCtrlRef.current = host;
@@ -839,7 +843,7 @@ export function App() {
     const transport = new OfflineQrTransport();
     offlineQrRef.current = transport;
     initVoice(null, transport);
-    const host = new HostTableController(transport, p.identity, makeListener(), loadSavedRules(), null, 850);
+    const host = new HostTableController(transport, p.identity, makeListener(), loadSavedRules(), null, 1250);
     hostCtrlRef.current = host;
     setIsHost(true);
     setModal('none');
@@ -881,7 +885,7 @@ export function App() {
     try {
       const transport = await NativeLanTransport.createHost(code, p.identity.nickname);
       initVoice(null, null);
-      const host = new HostTableController(transport, p.identity, makeListener(), loadSavedRules(), null, 850);
+      const host = new HostTableController(transport, p.identity, makeListener(), loadSavedRules(), null, 1250);
       hostCtrlRef.current = host;
       setIsHost(true);
       setModal('none');
@@ -1066,14 +1070,15 @@ export function App() {
           const p = ensureIdentity();
           const transport = new LocalBotsTransport();
           initVoice(null, null);
-          const host = new HostTableController(transport, p.identity, makeListener(), {}, null, 1050);
+          const host = new HostTableController(transport, p.identity, makeListener(), {}, null, 1250);
           hostCtrlRef.current = host;
           setIsHost(true);
           host.restoreSnapshot(session.match_snapshot as { rules?: GameRules; match?: never; hostSeat?: Seat });
           setNotice('Resumed your active game from your other device!');
         }
       } else if (session.mode === 'online' && session.room_code) {
-        if (!lobby || lobby.roomCode !== session.room_code) {
+        // Never yank a player out of an active online table via remote cloud sync — only auto-join when idle on Home
+        if (!lobbyRef.current) {
           setNotice(`Synced from your other device · Rejoining ${session.room_code}...`);
           void joinOnlineTable(session.room_code);
         }
@@ -1122,13 +1127,42 @@ export function App() {
         setModal('none');
         return;
       }
-      if (lobby || view) {
+      if (view) {
+        const now = Date.now();
+        if (now - lastBackPressRef.current < 2500) {
+          cleanupSession(true);
+          return;
+        }
+        lastBackPressRef.current = now;
+        window.history.pushState({ t29Depth: navDepth }, '');
+        setNotice('Press back again to leave table');
+        setTimeout(() => {
+          setNotice((prev) => (prev === 'Press back again to leave table' ? '' : prev));
+        }, 2500);
+        return;
+      }
+      if (lobby) {
         cleanupSession(true);
       }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [creatingTableMsg, qrScanTarget, showHomeAvatarMenu, modal, lobby, view]);
+  }, [creatingTableMsg, qrScanTarget, showHomeAvatarMenu, modal, lobby, view, navDepth]);
+
+  // Close open friend three-dot menu on outside click or Escape
+  useEffect(() => {
+    if (!openFriendMenuId) return;
+    const onDocClick = () => setOpenFriendMenuId(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenFriendMenuId(null);
+    };
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openFriendMenuId]);
 
   // Android hardware back button handler (called by MainActivity.java)
   useEffect(() => {
@@ -1146,11 +1180,28 @@ export function App() {
         setShowHomeAvatarMenu(false);
         return true;
       }
+      if (openFriendMenuId) {
+        setOpenFriendMenuId(null);
+        return true;
+      }
       if (modal !== 'none') {
         setModal('none');
         return true;
       }
-      if (lobby || view) {
+      if (view) {
+        const now = Date.now();
+        if (now - lastBackPressRef.current < 2500) {
+          cleanupSession(true);
+          return true;
+        }
+        lastBackPressRef.current = now;
+        setNotice('Press back again to leave table');
+        setTimeout(() => {
+          setNotice((prev) => (prev === 'Press back again to leave table' ? '' : prev));
+        }, 2500);
+        return true;
+      }
+      if (lobby) {
         cleanupSession(true);
         return true;
       }
@@ -1168,7 +1219,7 @@ export function App() {
     return () => {
       delete win.__twenty9HandleBack;
     };
-  }, [creatingTableMsg, qrScanTarget, showHomeAvatarMenu, modal, lobby, view]);
+  }, [creatingTableMsg, qrScanTarget, showHomeAvatarMenu, openFriendMenuId, modal, lobby, view]);
 
   const mySeat: Seat =
     lobby?.seats.find((s) => s.playerId === profile.identity.playerId)?.seat ??
@@ -1912,15 +1963,46 @@ export function App() {
                                 {invited ? 'Invited ✓' : 'Play'}
                               </button>
                             )}
-                            <button
-                              type="button"
-                              class="btn btn-ghost btn-sm friend-remove-btn"
-                              aria-label={`Remove ${f.nickname}`}
-                              title="Remove friend"
-                              onClick={() => handleRemoveFriend(f)}
+                            <div
+                              class="friend-menu-wrap"
+                              onClick={(e) => e.stopPropagation()}
                             >
-                              ✕
-                            </button>
+                              <button
+                                type="button"
+                                class={`btn btn-ghost btn-sm friend-menu-trigger ${openFriendMenuId === f.playerId ? 'is-open' : ''}`}
+                                aria-label={`More options for ${f.nickname}`}
+                                aria-haspopup="menu"
+                                aria-expanded={openFriendMenuId === f.playerId}
+                                title="Friend options"
+                                onClick={() =>
+                                  setOpenFriendMenuId((prev) => (prev === f.playerId ? null : f.playerId))
+                                }
+                              >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                  <circle cx="12" cy="5" r="2.2" />
+                                  <circle cx="12" cy="12" r="2.2" />
+                                  <circle cx="12" cy="19" r="2.2" />
+                                </svg>
+                              </button>
+                              {openFriendMenuId === f.playerId && (
+                                <div
+                                  class={`friend-row-menu ${idx === filtered.length - 1 && filtered.length > 1 ? 'is-up' : ''}`}
+                                  role="menu"
+                                >
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    class="friend-row-menu-item is-danger"
+                                    onClick={() => {
+                                      setOpenFriendMenuId(null);
+                                      handleRemoveFriend(f);
+                                    }}
+                                  >
+                                    Unfriend
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );

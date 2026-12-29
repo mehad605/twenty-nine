@@ -9,6 +9,7 @@ import {
 } from '../src/index.js';
 import {
   parseWireMessage,
+  PROTOCOL_VERSION,
   type LobbySnapshot,
   type MatchCheckpoint,
   type PendingSeatJoinRequest,
@@ -376,13 +377,19 @@ describe('Protocol, Themes & Multiplayer Session', () => {
       bus.connect('host-peer', 'carol-peer');
       host.startMatch();
 
-      // Host crashes / loses network abruptly WITHOUT sending HOST_HANDOVER or any further LOBBY_UPDATE
+      // Host crashes / loses network abruptly WITHOUT sending HOST_HANDOVER or any further LOBBY_UPDATE / STATE_VIEW
+      hostT.sendToPeer = () => {};
+      hostT.broadcast = () => {};
       bobT.triggerLeave('host-peer');
       carolT.triggerLeave('host-peer');
 
+      // Brief 3s network flicker must NOT trigger premature split-brain promotion
       vi.advanceTimersByTime(3100);
+      expect(bobPromoted).toBe(false);
+      expect(carolPromoted).toBe(false);
 
-      // Lowest-seat connected human (Bob, seat 1) is promoted; Carol (seat 2) waits to reconnect
+      // After full 8s grace window, lowest-seat connected human (Bob, seat 1) is promoted; Carol (seat 2) waits to reconnect
+      vi.advanceTimersByTime(5100);
       expect(bobPromoted).toBe(true);
       expect(carolPromoted).toBe(false);
 
@@ -938,5 +945,107 @@ describe('Protocol, Themes & Multiplayer Session', () => {
 
     host.destroy();
     bob.destroy();
+  });
+
+  it('seamlessly auto-reseats same-session reconnects, retries Ready across reconnects, and ignores stray non-host kicks/rejections', () => {
+    vi.useFakeTimers();
+    try {
+      const bus = new MockBus();
+      const hostT = new MockTransport('host-peer', bus);
+      const bobT = new MockTransport('bob-peer', bus);
+
+      let bobRejectedCount = 0;
+      let bobPromptCount = 0;
+      let bobLobby: LobbySnapshot | null = null;
+
+      const host = new HostTableController(
+        hostT,
+        { playerId: 'p_host', nickname: 'Alice', avatar: 'p1' },
+        { onLobbyChange: () => {}, onViewChange: () => {}, onEmote: () => {}, onNotice: () => {} },
+        { turnTimerSeconds: 0, redealZeroPointInitialHand: false },
+        null,
+        60_000
+      );
+
+      const bob = new GuestTableController(
+        bobT,
+        { playerId: 'p_bob', nickname: 'Bob', avatar: 'p2' },
+        'tok_bob',
+        {
+          onLobbyChange: (l) => (bobLobby = l),
+          onViewChange: () => {},
+          onEmote: () => {},
+          onNotice: () => {},
+          onJoinRejected: () => {
+            bobRejectedCount++;
+          },
+          onMidGameJoinPrompt: () => {
+            bobPromptCount++;
+          }
+        }
+      );
+
+      bus.connect('host-peer', 'bob-peer');
+      host.startMatch();
+
+      // Stray KICKED or JOIN_REJECTED from a non-host peer must be ignored
+      const rogueT = new MockTransport('rogue-peer', bus);
+      bus.connect('rogue-peer', 'bob-peer');
+      rogueT.sendToPeer('bob-peer', {
+        type: 'JOIN_REJECTED',
+        reason: 'ROOM_FULL',
+        hostProtocolVersion: PROTOCOL_VERSION,
+        detail: 'Stray rejection'
+      });
+      rogueT.sendToPeer('bob-peer', { type: 'KICKED', reason: 'Rogue kick' });
+      expect(bobRejectedCount).toBe(0);
+      expect(bob.getAssignedSeat()).toBe(1);
+
+      // Force HAND_OVER, then simulate Bob's WebRTC link flickering right as Bob clicks Ready!
+      const snap = host.exportSnapshot();
+      const hand = snap.match!.hand!;
+      host.restoreSnapshot({
+        rules: snap.rules,
+        hostSeat: 0,
+        match: {
+          ...snap.match!,
+          hand: {
+            ...hand,
+            phase: 'HAND_OVER' as const,
+            outcome: {
+              type: 'SCORED' as const,
+              biddingTeam: 0 as const,
+              bidderPoints: 18,
+              defenderPoints: 10,
+              effectiveTarget: 17,
+              madeContract: true,
+              gamePointsDelta: 1,
+              isSingleHand: false
+            }
+          }
+        }
+      });
+
+      host.markHostReady();
+      // Bob's peer link drops right before Bob taps Ready
+      hostT.triggerLeave('bob-peer');
+      bobT.triggerLeave('host-peer');
+      bob.sendReadyNextHand();
+
+      // Bob reconnects 1.5s later with the same sessionToken -> auto-reseats with ZERO modal AND retries Ready -> auto-starts Hand 2!
+      vi.advanceTimersByTime(1500);
+      bus.connect('host-peer', 'bob-peer');
+
+      expect(bobPromptCount).toBe(0);
+      expect(host.exportSnapshot().match?.hand?.handNumber).toBe(2);
+      expect(host.exportSnapshot().match?.hand?.phase).toBe('BIDDING');
+      expect(bobLobby!.readySeats).toEqual([]);
+
+      host.destroy();
+      bob.destroy();
+      rogueT.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

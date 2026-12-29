@@ -815,13 +815,13 @@ button, input, select, textarea {
   }
 }
 
-/* Center Trick Slots & Slower, Silky Sweep-to-Winner Animations (ALWAYS above clock dial) */
+/* Center Trick Slots & Unhurried, Silky Sweep-to-Winner Animations (ALWAYS above clock dial) */
 .k-trick-layer {
   position: absolute;
   inset: 0;
   z-index: 6;
   pointer-events: none;
-  transition: transform 0.78s cubic-bezier(0.32, 0, 0.2, 1), opacity 0.78s ease-in;
+  transition: transform 0.92s cubic-bezier(0.28, 0, 0.18, 1), opacity 0.92s ease-in;
   will-change: transform, opacity;
 }
 
@@ -996,10 +996,10 @@ button, input, select, textarea {
 .card-back.small { width: 22px; height: 32px; }
 
 /* Slower, Silky Directional Fly-In Animations */
-.toss-from-top { animation: flyTop 0.58s cubic-bezier(0.16, 1, 0.3, 1) both; }
-.toss-from-bottom { animation: flyBottom 0.58s cubic-bezier(0.16, 1, 0.3, 1) both; }
-.toss-from-left { animation: flyLeft 0.58s cubic-bezier(0.16, 1, 0.3, 1) both; }
-.toss-from-right { animation: flyRight 0.58s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.toss-from-top { animation: flyTop 0.64s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.toss-from-bottom { animation: flyBottom 0.64s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.toss-from-left { animation: flyLeft 0.64s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.toss-from-right { animation: flyRight 0.64s cubic-bezier(0.16, 1, 0.3, 1) both; }
 
 @keyframes flyTop {
   from { transform: translateY(-130px) scale(0.55) rotate(-32deg); opacity: 0.2; }
@@ -4779,10 +4779,10 @@ button, input, select, textarea {
 .lobby-invite-banner {
   order: 1;
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 12px 24px;
-  align-items: stretch;
-  padding: 14px 20px;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  align-items: start;
+  padding: 16px 20px;
 }
 .lobby-card-topbar {
   grid-column: 1 / -1;
@@ -4867,8 +4867,8 @@ button, input, select, textarea {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  border-left: 1px solid var(--t-border);
-  padding-left: 20px;
+  border-top: 1px solid var(--t-border);
+  padding-top: 14px;
 }
 .lobby-friends-bar {
   display: flex;
@@ -4908,13 +4908,64 @@ button, input, select, textarea {
   color: var(--t-accent);
   border-color: var(--t-accent);
 }
-.friend-remove-btn {
-  padding: 4px 7px !important;
-  font-size: 0.72rem !important;
-  opacity: 0.65;
+.friend-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
-.friend-remove-btn:hover {
+.friend-menu-trigger {
+  width: 28px;
+  height: 28px;
+  padding: 0 !important;
+  border-radius: 8px !important;
+  display: inline-grid;
+  place-items: center;
+  opacity: 0.72;
+}
+.friend-menu-trigger:hover,
+.friend-menu-trigger.is-open {
   opacity: 1;
+  background: var(--t-surface-muted);
+}
+.friend-row-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  min-width: 118px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--t-surface);
+  border: 1px solid var(--t-border);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  z-index: 25;
+}
+.friend-row-menu.is-up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+.friend-row-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--t-text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+.friend-row-menu-item:hover {
+  background: var(--t-surface-muted);
+}
+.friend-row-menu-item.is-danger {
+  color: #d63259;
+}
+.friend-row-menu-item.is-danger:hover {
+  background: rgba(214, 50, 89, 0.12);
 }
 
 /* Compact Add Friends Modal (tight height, no empty bottom gap) */

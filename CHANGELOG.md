@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.6] - 2026-12-29
+
+### Improved & Fixed
+- **Centered Lobby QR & Friends Below (Web & Android):** Switched the top room card to a clean centered single-column layout on Web matching Android — centered Room Code, centered QR + Copy Code/Link, and the Friends section cleanly separated right below the QR.
+- **Slower, Clearer Card & Trick Resolution Pacing (Web & Android):** Slowed bot turns to a unified `1250ms` across online/offline/solo, added `2600ms` post-trick / `2800ms` post-deal / `1900ms` post-Round-2-deal pauses so bots never cut off animations, and extended trick highlight (`1200ms`) + sweep (`920ms`) so every card played and every trick winner is easy to follow.
+- **Reliable All-Ready Auto-Deal Across Reconnects:** Added automatic retry + reconnect re-dispatch on `GuestTableController.sendReadyNextHand()` until acknowledged by the host or the next hand deals, preventing dropped/missed Ready taps on flaky networks.
+- **Prevented Random Kicks / Disconnects:** Same-session WebRTC flickers now auto-reseat silently without a mid-game popup, raised abrupt host-drop grace to `8s` to prevent split-brain takeovers on brief glitches, ignored stray non-host kicks/rejections, prevented cloud sync from yanking seated players out of active rooms, and added double-back confirmation during active matches.
+- **Friends Three-Dot Menu (`⋮`) for Unfriend (Web & Android):** Replaced the direct `✕` unfriend button on the Home Friends list with a `⋮` menu containing **Unfriend** so you can't accidentally remove a friend.
+
 ## [1.4.5] - 2026-12-29
 
 ### Improved & Fixed

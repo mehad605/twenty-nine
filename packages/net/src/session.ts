@@ -411,6 +411,8 @@ export class HostTableController {
 
   private markSeatReady(seat: Seat): void {
     if (!this.match || !this.match.hand || this.match.hand.phase !== 'HAND_OVER') return;
+    const seatEntry = this.seats[seat];
+    if (!seatEntry || seatEntry.isBot || !seatEntry.connected) return;
     this.readySeats.add(seat);
 
     const connectedHumans = this.seats.filter((s) => !s.isBot && s.connected);
@@ -533,8 +535,13 @@ export class HostTableController {
     );
     if (existingSeat) {
       const savedToken = this.playerTokens.get(msg.identity.playerId);
-      if (!savedToken || savedToken === msg.sessionToken) {
-        // During the post-host-migration grace window, auto-reseat returning players seamlessly without a popup
+      if (savedToken && savedToken === msg.sessionToken) {
+        // Same live browser/app session reconnecting after a brief network flicker — always reseat seamlessly!
+        this.seatReturningPlayer(peerId, existingSeat.seat, msg.identity);
+        return;
+      }
+      if (!savedToken) {
+        // Post-host-migration or different device: auto-reseat during grace window, otherwise confirm mid-game rejoin
         if (this.match !== null && !existingSeat.connected && Date.now() >= this.migrationGraceUntilMs) {
           this.pendingJoinPeers.set(peerId, {
             identity: msg.identity,
@@ -549,6 +556,7 @@ export class HostTableController {
           });
           return;
         }
+        this.playerTokens.set(msg.identity.playerId, msg.sessionToken);
         this.seatReturningPlayer(peerId, existingSeat.seat, msg.identity);
         return;
       }
@@ -1096,17 +1104,24 @@ export class HostTableController {
     const activeSeat = this.match.hand.turnSeat;
     const seatInfo = this.seats[activeSeat];
 
-    // Bots play after a graceful unhurried delay; pause after trick completion AND after initial shuffle+deal!
+    // Bots play after a graceful unhurried delay; pause after trick completion, Round 2 deal, AND initial shuffle+deal!
     if (seatInfo.isBot || !seatInfo.connected) {
       const justFinishedTrick =
         phase === 'PLAYING' &&
         this.match.hand.currentTrick.plays.length === 0 &&
         this.match.hand.completedTricks.length > 0;
+      const justStartedPlay =
+        phase === 'PLAYING' &&
+        this.match.hand.currentTrick.plays.length === 0 &&
+        this.match.hand.completedTricks.length === 0;
       const justStartedHand =
         phase === 'BIDDING' && this.match.hand.bidHistory.length === 0;
-      const delay = (justFinishedTrick || justStartedHand) && this.botDelayMs > 50
-        ? 1900
-        : this.botDelayMs;
+      let delay = this.botDelayMs;
+      if (this.botDelayMs > 50) {
+        if (justStartedHand) delay = 2800;
+        else if (justFinishedTrick) delay = 2600;
+        else if (justStartedPlay) delay = 1900;
+      }
       this.botTimer = setTimeout(() => {
         if (!this.match || !this.match.hand) return;
         const view = redactStateForSeat(this.match, activeSeat);
@@ -1141,6 +1156,7 @@ export class GuestTableController {
   private readonly identity: PlayerIdentity;
   private readonly sessionToken: string;
   private readonly listener: TableControllerListener;
+  private readonly hostDropGraceMs: number;
 
   private hostPeerId: string | null = null;
   private assignedSeat: Seat | null = null;
@@ -1148,18 +1164,23 @@ export class GuestTableController {
   private lastCheckpoint: MatchCheckpoint | null = null;
   private seq = 0;
   private hostLostTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingReady = false;
+  private readyRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private readyRetryCount = 0;
   private unsubs: (() => void)[] = [];
 
   constructor(
     transport: GameTransport,
     identity: PlayerIdentity,
     sessionToken: string,
-    listener: TableControllerListener
+    listener: TableControllerListener,
+    hostDropGraceMs = 8000
   ) {
     this.transport = transport;
     this.identity = identity;
     this.sessionToken = sessionToken;
     this.listener = listener;
+    this.hostDropGraceMs = hostDropGraceMs;
 
     this.unsubs.push(
       transport.onPeerJoin((peerId) => {
@@ -1171,11 +1192,12 @@ export class GuestTableController {
       transport.onPeerLeave((peerId) => {
         if (peerId === this.hostPeerId) {
           this.hostPeerId = null;
-          this.listener.onNotice('Host disconnected — electing new host in 3s...');
+          this.listener.onNotice('Reconnecting to host...');
+          if (this.hostLostTimer) clearTimeout(this.hostLostTimer);
           this.hostLostTimer = setTimeout(() => {
             this.hostLostTimer = null;
             this.resolveAbruptHostDrop();
-          }, 3000);
+          }, this.hostDropGraceMs);
         }
       })
     );
@@ -1237,9 +1259,36 @@ export class GuestTableController {
     });
   }
 
+  private clearPendingReady(): void {
+    this.pendingReady = false;
+    this.readyRetryCount = 0;
+    if (this.readyRetryTimer) {
+      clearTimeout(this.readyRetryTimer);
+      this.readyRetryTimer = null;
+    }
+  }
+
+  private dispatchReadyWithRetry(): void {
+    if (!this.pendingReady) return;
+    if (this.hostPeerId) {
+      this.transport.sendToPeer(this.hostPeerId, { type: 'READY_NEXT_HAND' });
+    } else {
+      this.transport.broadcast({ type: 'READY_NEXT_HAND' });
+    }
+    if (this.readyRetryTimer) clearTimeout(this.readyRetryTimer);
+    if (this.readyRetryCount < 6) {
+      this.readyRetryCount++;
+      this.readyRetryTimer = setTimeout(() => {
+        this.readyRetryTimer = null;
+        this.dispatchReadyWithRetry();
+      }, 1200);
+    }
+  }
+
   sendReadyNextHand(): void {
-    if (!this.hostPeerId) return;
-    this.transport.sendToPeer(this.hostPeerId, { type: 'READY_NEXT_HAND' });
+    this.pendingReady = true;
+    this.readyRetryCount = 0;
+    this.dispatchReadyWithRetry();
   }
 
   confirmMidGameJoin(targetSeat: Seat): void {
@@ -1268,6 +1317,7 @@ export class GuestTableController {
       clearTimeout(this.hostLostTimer);
       this.hostLostTimer = null;
     }
+    this.clearPendingReady();
     for (const u of this.unsubs) u();
     this.unsubs = [];
   }
@@ -1297,8 +1347,18 @@ export class GuestTableController {
         this.assignedSeat = msg.assignedSeat;
         this.lastLobby = msg.lobby;
         this.listener.onLobbyChange(msg.lobby);
+        if (this.pendingReady) {
+          if (msg.lobby.readySeats?.includes(msg.assignedSeat)) {
+            this.clearPendingReady();
+          } else {
+            this.dispatchReadyWithRetry();
+          }
+        }
         break;
       case 'JOIN_REJECTED':
+        // Ignore stray rejections from non-host peers when already connected to a live host
+        if (this.hostPeerId && peerId !== this.hostPeerId) break;
+        this.clearPendingReady();
         this.listener.onNotice(msg.detail);
         this.listener.onJoinRejected?.(msg.detail);
         break;
@@ -1318,7 +1378,11 @@ export class GuestTableController {
         break;
       case 'LOBBY_UPDATE':
         if (!this.hostPeerId) {
-          // Newly elected host took over on the live transport — re-attach automatically!
+          if (this.hostLostTimer) {
+            clearTimeout(this.hostLostTimer);
+            this.hostLostTimer = null;
+          }
+          // Newly elected or recovering host is active on the live transport — re-attach automatically!
           this.hostPeerId = peerId;
           this.lastLobby = msg.lobby;
           this.listener.onLobbyChange(msg.lobby);
@@ -1331,11 +1395,29 @@ export class GuestTableController {
           if (mySeatEntry) {
             this.assignedSeat = mySeatEntry.seat;
           }
+          if (
+            this.pendingReady &&
+            this.assignedSeat !== null &&
+            msg.lobby.readySeats?.includes(this.assignedSeat)
+          ) {
+            this.clearPendingReady();
+          }
           this.listener.onLobbyChange(msg.lobby);
         }
         break;
       case 'STATE_VIEW':
+        if (!this.hostPeerId) {
+          if (this.hostLostTimer) {
+            clearTimeout(this.hostLostTimer);
+            this.hostLostTimer = null;
+          }
+          this.hostPeerId = peerId;
+          this.sendJoin(peerId);
+        }
         if (peerId === this.hostPeerId) {
+          if (msg.view.hand && msg.view.hand.phase !== 'HAND_OVER') {
+            this.clearPendingReady();
+          }
           this.listener.onViewChange(msg.view, msg.recentEvents, msg.turnDeadlineMs);
         }
         break;
@@ -1373,6 +1455,8 @@ export class GuestTableController {
         }
         break;
       case 'KICKED':
+        // Only honor KICKED from the active host peer
+        if (this.hostPeerId && peerId !== this.hostPeerId) break;
         this.listener.onNotice(`Removed from table: ${msg.reason}`);
         this.destroy();
         break;

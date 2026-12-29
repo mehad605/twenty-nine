@@ -407,12 +407,12 @@ export function TableView({
             clearTrickTimers();
             setResolvingTrick(completed);
             setSweeping(false);
-            scheduleTrick(() => setSweeping(true), 820);
+            scheduleTrick(() => setSweeping(true), 1200);
             scheduleTrick(() => {
               setDismissedTrickKey(trickKey);
               setResolvingTrick(null);
               setSweeping(false);
-            }, isEndingHand ? 1720 : 1620);
+            }, isEndingHand ? 2320 : 2180);
           }
           break;
         case 'HAND_ENDED':
@@ -453,7 +453,7 @@ export function TableView({
           }
           return copy;
         });
-      }, 2400);
+      }, 2800);
     }
 
     if (newLogs.length > 0) {
